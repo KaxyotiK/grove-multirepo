@@ -18,9 +18,14 @@ test("V3CAB-02: full-name, leading-directory, and normalization variants are cas
   assert.equal(findCaseAlias("café", ["café"])?.existing, "café");
 });
 
-test("V3CAB-01: creation plans for case-aliased branches share a lock so their in-lock rechecks serialize", () => {
-  const plan = (branch: string) => buildCreationOperationPlan("tree-add", { grove: "g" }, [{ repositoryId: "r1", repositoryAlias: "alpha", commonGitDir: "/repo", grove: "g", tree: branch, path: `/w/${branch}`, branch, oid: "a".repeat(40), mode: "new", upstream: null, sourceRevision: "main", upstreamOid: null }]).targetLocks;
-  const shared = plan("XY/one").filter((key) => key.startsWith("repository:") && plan("xy/two").includes(key));
-  assert.deepEqual(shared, [branchFoldLockKey("r1", "xy/two")]);
-  assert.equal(plan("other").includes(branchFoldLockKey("r1", "xy")), false);
+test("V3CAB-03: the fold lock is never recorded in an operation's durable target locks", () => {
+  const plan = buildCreationOperationPlan("tree-add", { grove: "g" }, [{ repositoryId: "r1", repositoryAlias: "alpha", commonGitDir: "/repo", grove: "g", tree: "t", path: "/w/t", branch: "feature/one", oid: "a".repeat(40), mode: "new", upstream: null, sourceRevision: "main", upstreamOid: null }]);
+  assert.equal(plan.targetLocks.includes(branchFoldLockKey("r1", "feature/one")), false);
+  assert.equal(branchFoldLockKey("r1", "XY/one"), branchFoldLockKey("r1", "xy/two"));
+});
+
+test("V3CAB-06: Greek sigma variants fold together", () => {
+  assert.equal(findCaseAlias("\u03c2", ["\u03a3"])?.existing, "\u03a3");
+  assert.equal(findCaseAlias("\u03c3", ["\u03c2"])?.existing, "\u03c2");
+  assert.equal(branchFoldLockKey("r", "\u03a3"), branchFoldLockKey("r", "\u03c2"));
 });

@@ -15,7 +15,7 @@
 
 ## Unreleased
 
-- On a case-insensitive volume, `new`, `tree add`, and `trunk add` refuse a branch whose name differs only in case from an existing, checked-out, or preferred-remote branch, including at a leading directory (`abc` vs `ABC`, `xy/two` vs `XY/one`). Git stores such names as one ref, so Grove previously could put two worktrees on one branch, or leave a worktree whose branch vanished after Git packed its refs. The error names the existing spelling to adopt with `--branch`.
+- On a case-insensitive volume, `new`, `tree add`, and `trunk add` refuse a branch whose name differs only in case from an existing, checked-out, or preferred-remote branch, including at a leading directory (`abc` vs `ABC`, `xy/two` vs `XY/one`). Git stores such names as one ref, so Grove previously could put two worktrees on one branch, or leave a worktree whose branch vanished after Git packed its refs. The error names the existing spelling to adopt with `--branch`. Multi-repository `new` rechecks each repository just before creating its worktree, and `reconcile` does not resume an interrupted creation onto a case variant.
 - Interrupted deletion now resumes through empty grouped Tree slots left by native moves and `fix --move`, including Groves created with `new --all`; files inside those slots remain protected by exact destructive consent.
 
 ## 0.1.0

@@ -26,6 +26,17 @@ import { centralGroveManifest } from "../paths/layout.ts";
 import { isGitDirectory } from "./files.ts";
 import { auditDiagnostics } from "./doctor.ts";
 import { captureAcquisitionRemoteProof, isStandardAcquisitionPath, isStandardBareInitScaffold, matchesAcquisitionAnchorProof, matchesAcquisitionGenesis } from "../store/acquisition-anchor.ts";
+import { branchFoldLockKey, findBranchAlias } from "../git/branch-alias.ts";
+
+
+/** Transient fold locks for a resumed creation's branches (cli-surface-v3.md, `V3CAB-03`); never recorded. */
+function creationFoldLockKeys(record: OperationRecord): string[] {
+  return record.steps.flatMap((step) => {
+    const input = step.input as Record<string, unknown> | undefined;
+    const repositoryId = (step.selector as Record<string, unknown> | undefined)?.repositoryId;
+    return step.kind === "worktree-add" && typeof input?.branch === "string" && typeof repositoryId === "string" ? [branchFoldLockKey(repositoryId, input.branch)] : [];
+  });
+}
 
 function stepInput(step: OperationStep): Record<string, unknown> {
   if (typeof step.input !== "object" || step.input === null) throw new GroveError({ kind: "config", what: `Operation step ${step.id} has invalid input`, why: "the persisted input is not an object", remedy: "Inspect the durable operation record." });
@@ -815,6 +826,10 @@ async function resumeOperation(root: string, record: OperationRecord, git: Git):
       const branchExists = branchOid.exitCode === 0;
       if (branchExists && branchOid.stdout.trim().toLowerCase() !== oid) { recordStepFailure(record, step.id, "conflicted", "stale-plan", { branchOid: branchOid.stdout.trim() }); return { id: record.id, state: record.state, completed, problem: "stale-plan" }; }
       if (!branchExists && mode === "existing") { recordStepFailure(record, step.id, "conflicted", "stale-plan", { branchMissing: true }); return { id: record.id, state: record.state, completed, problem: "stale-plan" }; }
+      // A case variant of the planned branch would share its ref file; never resume onto it, including
+      // for records written before this check existed (V3CAB-05).
+      const caseAlias = await findBranchAlias(git, repository.commonGitDir, branch, registration.remote);
+      if (caseAlias) { recordStepFailure(record, step.id, "conflicted", "stale-plan", { caseAlias: caseAlias.shown }); return { id: record.id, state: record.state, completed, problem: "stale-plan" }; }
       ensurePending(record, step, step.preState ?? { pathAbsent: true, branch, oid, mode });
       resolveLayoutTarget(snapshot.layout, path);
       mkdirSync(dirname(path), { recursive: true });
@@ -1030,7 +1045,7 @@ async function reconcileHandler(ctx: CommandContext): Promise<number> {
         closeInterruptedSyncAttempt(operation);
         resumed.push({ id: operation.id, state: "interrupted-observation", completed: [], problem: null });
       } else {
-        resumed.push(await withOperationTargetLocks(ws.root, operation.targetLocks, `reconcile-${operation.id}`, async () => {
+        resumed.push(await withOperationTargetLocks(ws.root, [...operation.targetLocks, ...creationFoldLockKeys(operation)], `reconcile-${operation.id}`, async () => {
           assertTargetsAvailable(ws.root, operation.targetLocks, operation.id);
           const completedBefore = new Set(operation.steps.filter((step) => step.classification === "completed").map((step) => step.id));
           let recovery: RecoveryResult;

@@ -8,7 +8,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { GroveError } from "../errors.ts";
-import { assertNoCaseAliasedBranch } from "../git/branch-alias.ts";
+import { assertNoCaseAliasedBranch, branchFoldLockKey, findBranchAlias } from "../git/branch-alias.ts";
 import { Git, createGitRunner } from "../git/adapter.ts";
 import { assertGroveName, assertPathLimits } from "../model/validate.ts";
 import { requireWorkspace } from "../config/workspace.ts";
@@ -120,7 +120,7 @@ async function newGrove(ctx: CommandContext, name: string, repoRefs: string[], b
     const branch = branchOverride ?? expectedBranch(ws.config.conventions, { branchPrefix: prefixOverride ?? ws.config.defaults.branchPrefix ?? "", grove: name, repo: repository.name, tree });
     const nativeValidation = await g.tryRun(observed.commonGitDir, ["check-ref-format", "--branch", branch]);
     if (nativeValidation.exitCode !== 0) throw new GroveError({ kind: "invalid-input", what: `Invalid branch "${branch}"`, why: nativeValidation.stderr.trim().split("\n")[0] ?? "Git rejected it", remedy: "Choose a Git-valid branch name." });
-    await assertNoCaseAliasedBranch(g, { commonGitDir: observed.commonGitDir, branch, remote: repository.remote, worktreeBranches: observed.worktrees.map((worktree) => worktree.branch?.utf8), repositoryId: repository.id, hint: (name) => `--branch ${repository.name}=${name}` });
+    await assertNoCaseAliasedBranch(g, { commonGitDir: observed.commonGitDir, branch, remote: repository.remote, repositoryId: repository.id, hint: (name) => `--branch ${repository.name}=${name}` });
     const local = await g.tryRun(observed.commonGitDir, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`]);
     const remoteRef = repository.remote ? `refs/remotes/${repository.remote}/${branch}` : null;
     const remote = remoteRef ? await g.tryRun(observed.commonGitDir, ["show-ref", "--verify", "--quiet", remoteRef]) : { exitCode: 1 };
@@ -173,7 +173,7 @@ async function newGrove(ctx: CommandContext, name: string, repoRefs: string[], b
     sourceRevision: plan.sourceRevision,
     upstreamOid: plan.upstreamOid,
   })));
-  return withOperationTargetLocks(ws.root, operationPlan.targetLocks, "new-grove", async () => {
+  return withOperationTargetLocks(ws.root, [...operationPlan.targetLocks, ...plans.map((plan) => branchFoldLockKey(plan.repository.id, plan.branch))], "new-grove", async () => {
   assertTargetsAvailable(ws.root, operationPlan.targetLocks);
   const currentSnapshot = await observeWorkspace(requireWorkspace({ cwd: ws.root, workspace: ws.root }), g);
   for (const plan of plans) {
@@ -183,7 +183,7 @@ async function newGrove(ctx: CommandContext, name: string, repoRefs: string[], b
     if (!currentRepository || currentRepository.problem || currentRepository.commonGitDir !== plan.commonGitDir) throw new GroveError({ kind: "refused-conflict", what: `Repository ${plan.repository.name} changed after planning`, why: "its stable registration no longer resolves to the planned common Git directory", remedy: "Retry creation from fresh observed state." });
     const claimant = currentRepository.worktrees.find((worktree) => worktree.branch?.utf8 === `refs/heads/${plan.branch}` && worktree.path.utf8 !== plan.path);
     if (claimant?.path.utf8) throw new GroveError({ kind: "refused-conflict", what: `Branch ${plan.branch} is already checked out at ${claimant.path.utf8}`, why: "Git permits one attached worktree for a local branch", remedy: `Remove or detach the claimant at ${claimant.path.utf8}, or choose another branch.`, detail: { repositoryId: plan.repository.id, branch: plan.branch, claimantPath: claimant.path.utf8 } });
-    await assertNoCaseAliasedBranch(g, { commonGitDir: plan.commonGitDir, branch: plan.branch, remote: plan.repository.remote, worktreeBranches: currentRepository.worktrees.map((worktree) => worktree.branch?.utf8), repositoryId: plan.repository.id, hint: (name) => `--branch ${plan.repository.name}=${name}` });
+    await assertNoCaseAliasedBranch(g, { commonGitDir: plan.commonGitDir, branch: plan.branch, remote: plan.repository.remote, repositoryId: plan.repository.id, hint: (name) => `--branch ${plan.repository.name}=${name}` });
     const current = await g.tryRun(plan.commonGitDir, ["rev-parse", "--verify", `refs/heads/${plan.branch}^{commit}`]);
     const currentOid = current.exitCode === 0 ? current.stdout.trim().toLowerCase() : null;
     if ((plan.mode === "existing" && currentOid !== plan.oid) || (plan.mode !== "existing" && currentOid !== null)) throw new GroveError({ kind: "refused-conflict", what: `Branch ${plan.branch} changed after planning`, why: "the exact planned ref state is stale", remedy: "Retry creation from fresh observed state." });
@@ -197,6 +197,17 @@ async function newGrove(ctx: CommandContext, name: string, repoRefs: string[], b
     const target = targets[index]!;
     const stepId = `worktree-${plan.repository.id}`;
     recordPending(operation, stepId, target.before);
+    // Point-of-use recheck (constitution IV): an earlier target's mutation can take long enough for
+    // a native case variant to appear in this target's repository (V3CAB-04).
+    const alias = await findBranchAlias(g, plan.commonGitDir, plan.branch, plan.repository.remote);
+    if (alias) {
+      recordStepFailure(operation, stepId, "conflicted", "stale-plan", { caseAlias: alias.shown });
+      target.after = null;
+      target.reason = "stale-plan";
+      failed = true;
+      for (let rest = index + 1; rest < targets.length; rest++) targets[rest]!.reason = "stale-plan";
+      break;
+    }
     resolveLayoutTarget(snapshot.layout, plan.path);
     mkdirSync(dirname(plan.path), { recursive: true });
     const args = plan.mode === "existing"

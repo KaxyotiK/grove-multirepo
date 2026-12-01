@@ -106,6 +106,10 @@ These scenarios supplement, and do not renumber or replace, the 180 scenarios in
 | V3DWN-07 | Plain `grove delete <grove>` exits 5 `refused-precondition` naming `.grove-cmux/projection.json`, and still exits 5 when `.grove-cmux/` is empty; `--allow-destructive-all` removes the Grove. | Downstream grove-cmux CLI integration |
 | V3CAB-01 | On a case-insensitive volume, `new --branch`, `tree add --branch`, and `trunk add` requesting a case variant of an existing or checked-out local branch, of a leading directory of one, or of a preferred-remote branch, and `new` deriving a case variant of `main`, exit 4 `refused-conflict` naming both spellings, with no new worktree, ref, or operation record. | Case-alias CLI integration |
 | V3CAB-02 | Requesting the exact existing spelling still adopts it; the comparison reports no alias for byte-identical names, unrelated names, or when the ref store does not fold names. | Branch-alias module test and case-alias CLI integration |
+| V3CAB-03 | A creation left pending on `feature/one` does not block a new creation on `feature/two`: the fold lock that serializes possible case aliases is held only while a command runs and is never part of an operation's durable target locks. | Case-alias CLI integration and branch-alias module test |
+| V3CAB-04 | When a native case variant appears in a later repository while an earlier target of a multi-repository `new` is being created, the later target is refused before its worktree is added, the result is `partial` with that target's reason `stale-plan`, and no worktree is attached to the variant. | Case-alias CLI integration |
+| V3CAB-05 | `reconcile` of an interrupted creation whose branch now has a case variant checked out elsewhere refuses with `stale-plan` and attaches no worktree to either spelling. | Case-alias CLI integration |
+| V3CAB-06 | Greek sigma variants (`Σ`, `σ`, `ς`) are refused as aliases, and a preferred-remote branch is compared even when another remote's name nests under the preferred remote's name. | Case-alias CLI integration and branch-alias module test |
 
 ## Retired v3 scenarios
 
