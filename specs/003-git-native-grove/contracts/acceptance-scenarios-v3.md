@@ -110,6 +110,9 @@ These scenarios supplement, and do not renumber or replace, the 180 scenarios in
 | V3CAB-04 | When a native case variant appears in a later repository while an earlier target of a multi-repository `new` is being created, the later target is refused before its worktree is added, the result is `partial` with that target's reason `stale-plan`, and no worktree is attached to the variant. | Case-alias CLI integration |
 | V3CAB-05 | `reconcile` of an interrupted creation whose branch now has a case variant checked out elsewhere refuses with `stale-plan` and attaches no worktree to either spelling. | Case-alias CLI integration |
 | V3CAB-06 | Greek sigma variants (`Σ`, `σ`, `ς`) are refused as aliases, and a preferred-remote branch is compared even when another remote's name nests under the preferred remote's name. | Case-alias CLI integration and branch-alias module test |
+| V3CAB-07 | The volume decides which spellings alias: a request for `ß` beside an unborn worktree on `ẞ`, and beside a packed `ẞ` ref, is refused; `ı` beside `i`, `head/child` beside `origin/HEAD`, and `empty` beside an empty `refs/heads/EMPTY` directory are created. | Case-alias CLI integration and branch-alias module test |
+| V3CAB-08 | When the alias recheck for a later target of a multi-repository `new` fails in Git, the result is `partial` with the operation ID, the completed target, and that target's reason `git-failed`. | Case-alias CLI integration |
+| V3CAB-09 | `reconcile` of a creation interrupted before its upstream step refuses with `stale-plan` and writes no upstream configuration when the worktree's branch was renamed natively by case only. | Case-alias CLI integration |
 
 ## Retired v3 scenarios
 

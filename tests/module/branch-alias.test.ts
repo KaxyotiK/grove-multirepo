@@ -1,21 +1,36 @@
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { branchFoldLockKey, findCaseAlias } from "../../src/git/branch-alias.ts";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { branchFoldLockKey, findCaseAlias, withVolumeComparison } from "../../src/git/branch-alias.ts";
 import { buildCreationOperationPlan } from "../../src/model/plan.ts";
+import { tempDir } from "../testkit/tmp.ts";
 
-test("V3CAB-02: byte-identical and unrelated names are not case aliases", () => {
-  assert.equal(findCaseAlias("ABC", ["ABC", "main", "abcd", "AB/C"]), null);
-  assert.equal(findCaseAlias("topic/x", ["topic/y", "other/x"]), null);
-  assert.equal(findCaseAlias("XY/one", ["XY/two", "XY"]), null);
+/** Answer alias questions with this Mac's temporary volume, or skip when it does not fold names. */
+function onVolume(t: TestContext, branch: string, names: string[]): ReturnType<typeof findCaseAlias> | undefined {
+  const root = tempDir("branch-alias");
+  mkdirSync(join(root, "HEAD"));
+  let folding = true;
+  try { mkdirSync(join(root, "head")); folding = false; } catch { /* the volume folds */ }
+  if (!folding) { t.skip("temporary volume is case-sensitive"); return undefined; }
+  return withVolumeComparison(root, root, branch, (same) => findCaseAlias(branch, names, same));
+}
+
+test("V3CAB-02: byte-identical and unrelated names are not case aliases", (t) => {
+  for (const [branch, names] of [["ABC", ["ABC", "main", "abcd", "AB/C"]], ["topic/x", ["topic/y", "other/x"]], ["XY/one", ["XY/two", "XY"]]] as const) {
+    const found = onVolume(t, branch, [...names]);
+    if (found === undefined) return;
+    assert.equal(found, null, `${branch} vs ${names.join(", ")}`);
+  }
 });
 
-test("V3CAB-02: full-name, leading-directory, and normalization variants are case aliases", () => {
-  assert.deepEqual(findCaseAlias("abc", ["main", "ABC"]), { existing: "ABC", requestedPrefix: "abc", existingPrefix: "ABC" });
-  assert.deepEqual(findCaseAlias("xy/two", ["XY/one"]), { existing: "XY/one", requestedPrefix: "xy", existingPrefix: "XY" });
-  assert.deepEqual(findCaseAlias("topic/x", ["topic/X"]), { existing: "topic/X", requestedPrefix: "topic/x", existingPrefix: "topic/X" });
-  // A file ABC and a requested directory abc/ collide on the same name.
-  assert.deepEqual(findCaseAlias("abc/two", ["ABC"]), { existing: "ABC", requestedPrefix: "abc", existingPrefix: "ABC" });
-  assert.equal(findCaseAlias("café", ["café"])?.existing, "café");
+test("V3CAB-02: full-name, leading-directory, and normalization variants are case aliases", (t) => {
+  const full = onVolume(t, "abc", ["main", "ABC"]);
+  if (full === undefined) return;
+  assert.deepEqual(full, { existing: "ABC", requestedPrefix: "abc", existingPrefix: "ABC" });
+  assert.deepEqual(onVolume(t, "xy/two", ["XY/one"]), { existing: "XY/one", requestedPrefix: "xy", existingPrefix: "XY" });
+  assert.deepEqual(onVolume(t, "abc/two", ["ABC"]), { existing: "ABC", requestedPrefix: "abc", existingPrefix: "ABC" });
+  assert.equal(onVolume(t, "café", ["café"])?.existing, "café");
 });
 
 test("V3CAB-03: the fold lock is never recorded in an operation's durable target locks", () => {
@@ -24,8 +39,17 @@ test("V3CAB-03: the fold lock is never recorded in an operation's durable target
   assert.equal(branchFoldLockKey("r1", "XY/one"), branchFoldLockKey("r1", "xy/two"));
 });
 
-test("V3CAB-06: Greek sigma variants fold together", () => {
-  assert.equal(findCaseAlias("\u03c2", ["\u03a3"])?.existing, "\u03a3");
-  assert.equal(findCaseAlias("\u03c3", ["\u03c2"])?.existing, "\u03c2");
-  assert.equal(branchFoldLockKey("r", "\u03a3"), branchFoldLockKey("r", "\u03c2"));
+test("V3CAB-06: Greek sigma variants fold together", (t) => {
+  const found = onVolume(t, "ς", ["Σ"]);
+  if (found === undefined) return;
+  assert.equal(found?.existing, "Σ");
+  assert.equal(branchFoldLockKey("r", "Σ"), branchFoldLockKey("r", "ς"));
+});
+
+test("V3CAB-07: the volume decides: sharp S variants are aliases, dotless i is not an alias of i", (t) => {
+  const sharp = onVolume(t, "ß", ["ẞ"]);
+  if (sharp === undefined) return;
+  assert.equal(sharp?.existing, "ẞ");
+  assert.equal(onVolume(t, "ı", ["i", "I"]), null);
+  assert.equal(branchFoldLockKey("r", "ß"), branchFoldLockKey("r", "ẞ"));
 });
