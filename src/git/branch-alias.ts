@@ -13,7 +13,7 @@
  * the ref store's own volume: it creates the requested name in a throwaway probe directory there and
  * checks whether each existing name resolves to it, and refuses when unsure if it cannot.
  */
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GroveError } from "../errors.ts";
@@ -66,17 +66,29 @@ export async function refStoreFoldsNames(git: Git, commonGitDir: string): Promis
 }
 
 /**
- * A deliberately broad name key: case-mapped, compatibility-decomposed, marks stripped, `ß` as `ss`,
- * `ı` as `i`. Every pair of spellings a case-insensitive macOS volume folds together has equal keys,
+ * A deliberately broad name key: case-mapped, compatibility-decomposed, marks and default-ignorable
+ * code points (such as U+200C, which HFS+ ignores) stripped, `ß` as `ss`, `ı` as `i`. Every pair of spellings a case-insensitive macOS volume folds together has equal keys,
  * and so do some pairs it keeps apart; it is used only where merging distinct names is safe.
  */
-const broadKey = (name: string): string => name.normalize("NFKD").toUpperCase().toLowerCase().replace(/\p{M}/gu, "").replace(/ß/g, "ss").replace(/ı/g, "i");
+const broadKey = (name: string): string => name.normalize("NFKD").toUpperCase().toLowerCase().replace(/[\p{M}\p{Default_Ignorable_Code_Point}]/gu, "").replace(/ß/g, "ss").replace(/ı/g, "i");
 
 const PROBE_PREFIX = "grove-case-probe-";
 /** Probes older than this were left by an interrupted command; live ones last milliseconds to seconds. */
 const STALE_PROBE_MS = 10 * 60 * 1000;
 
-/** Remove probe directories an interrupted command left in `root`. */
+const PROBE_MARKER = ".grove-case-probe";
+const PROBE_MAGIC = "grove-case-probe v1";
+
+/** True when a process with this PID is running (or exists but cannot be signalled). */
+function processAlive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
+}
+
+/**
+ * Remove probe directories that an interrupted Grove command left in `root`. A directory qualifies
+ * only when it carries Grove's probe marker, holds nothing but probe entries, is older than the stale
+ * window, and the process that made it is no longer running; anything else under the prefix is left.
+ */
 function sweepStaleProbes(root: string): void {
   let entries: string[];
   try { entries = readdirSync(root); } catch { return; }
@@ -85,8 +97,12 @@ function sweepStaleProbes(root: string): void {
     const path = join(root, entry);
     try {
       const stat = lstatSync(path);
-      if (stat.isDirectory() && !stat.isSymbolicLink() && Date.now() - stat.mtimeMs > STALE_PROBE_MS) removeContainedDirectory(containedPath(root, path, "Cannot remove a stale case probe"));
-    } catch { /* another command removed it, or it is not ours to remove */ }
+      if (!stat.isDirectory() || stat.isSymbolicLink() || Date.now() - stat.mtimeMs <= STALE_PROBE_MS) continue;
+      const marker = JSON.parse(readFileSync(join(path, PROBE_MARKER), "utf8")) as { magic?: unknown; pid?: unknown };
+      if (marker.magic !== PROBE_MAGIC || typeof marker.pid !== "number" || processAlive(marker.pid)) continue;
+      if (!readdirSync(path).every((name) => name === PROBE_MARKER || name === "Q" || /^[0-9]+$/.test(name))) continue;
+      removeContainedDirectory(containedPath(root, path, "Cannot remove a stale case probe"));
+    } catch { /* not a recognizable Grove probe, or another command removed it */ }
   }
 }
 
@@ -102,12 +118,14 @@ function sweepStaleProbes(root: string): void {
 export function withVolumeComparison<T>(commonGitDir: string, probeRoots: readonly string[], branch: string, fn: (same: SameName) => T): T {
   const device = lstatSync(commonGitDir).dev;
   const requested = branch.split("/");
-  for (const root of probeRoots) {
+  // Shorter roots leave more of the volume's path limit for the compared component.
+  for (const root of [...probeRoots].sort((a, b) => Buffer.byteLength(a) - Buffer.byteLength(b))) {
     try { if (lstatSync(root).dev !== device) continue; } catch { continue; }
     sweepStaleProbes(root);
     let probe: string;
     try { probe = mkdtempSync(join(root, PROBE_PREFIX)); } catch { continue; }
     try {
+      writeFileSync(join(probe, PROBE_MARKER), JSON.stringify({ magic: PROBE_MAGIC, pid: process.pid }));
       mkdirSync(join(probe, "Q"));
       if (!folds(probe, "Q", "q")) continue;
       const answers = new Map<string, boolean>();
@@ -117,9 +135,16 @@ export function withVolumeComparison<T>(commonGitDir: string, probeRoots: readon
         const key = `${depth}/${existing}`;
         let answer = answers.get(key);
         if (answer === undefined) {
+          // Only a clean "no such entry" proves the names distinct; any other failure (a path too
+          // long for the probe, an I/O error) is uncertainty, answered with the broad key.
           const level = join(probe, String(depth));
-          try { mkdirSync(join(level, wanted), { recursive: true }); } catch { /* already made */ }
-          try { lstatSync(join(level, existing)); answer = true; } catch { answer = false; }
+          let made = true;
+          try { mkdirSync(join(level, wanted), { recursive: true }); } catch { made = false; }
+          if (!made) answer = broadKey(wanted) === broadKey(existing);
+          else {
+            try { lstatSync(join(level, existing)); answer = true; }
+            catch (error) { answer = (error as NodeJS.ErrnoException).code === "ENOENT" ? false : broadKey(wanted) === broadKey(existing); }
+          }
           answers.set(key, answer);
         }
         return answer;

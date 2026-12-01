@@ -1,6 +1,7 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, utimesSync } from "node:fs";
+import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { branchFoldLockKey, findCaseAlias, withVolumeComparison } from "../../src/git/branch-alias.ts";
 import { buildCreationOperationPlan } from "../../src/model/plan.ts";
@@ -64,17 +65,37 @@ test("V3CAB-10: with no probe on the ref store's volume Grove refuses when unsur
   assert.equal(broad("abc", ["abd", "ab/c"]), null);
 });
 
-test("V3CAB-11: probes left by interrupted commands are swept and a fresh one is kept", (t) => {
+test("V3CAB-11: only Grove's own abandoned probes are swept", (t) => {
   const root = tempDir("branch-alias-sweep");
   mkdirSync(join(root, "HEAD"));
   try { mkdirSync(join(root, "head")); t.skip("temporary volume is case-sensitive"); return; } catch { /* folds */ }
-  const stale = join(root, "grove-case-probe-stale1");
-  const fresh = join(root, "grove-case-probe-fresh1");
-  mkdirSync(join(stale, "names", "x"), { recursive: true });
+  const dead = spawnSync("true").pid!;
+  const probe = (name: string, marker: object | null, extra?: string) => {
+    const path = join(root, name);
+    mkdirSync(join(path, "0", "x"), { recursive: true });
+    if (marker) writeFileSync(join(path, ".grove-case-probe"), JSON.stringify(marker));
+    if (extra) writeFileSync(join(path, extra), "user notes");
+    const old = new Date(Date.now() - 60 * 60 * 1000);
+    utimesSync(path, old, old);
+    return path;
+  };
+  const abandoned = probe("grove-case-probe-abandoned", { magic: "grove-case-probe v1", pid: dead });
+  const live = probe("grove-case-probe-live", { magic: "grove-case-probe v1", pid: process.pid });
+  const unmarked = probe("grove-case-probe-notes", null, "notes.txt");
+  const foreign = probe("grove-case-probe-mixed", { magic: "grove-case-probe v1", pid: dead }, "notes.txt");
+  const fresh = join(root, "grove-case-probe-fresh");
   mkdirSync(fresh);
-  const old = new Date(Date.now() - 60 * 60 * 1000);
-  utimesSync(stale, old, old);
+  writeFileSync(join(fresh, ".grove-case-probe"), JSON.stringify({ magic: "grove-case-probe v1", pid: dead }));
   withVolumeComparison(root, [root], "abc", (same) => findCaseAlias("abc", ["ABC"], same));
-  assert.equal(existsSync(stale), false);
-  assert.equal(existsSync(fresh), true);
+  assert.equal(existsSync(abandoned), false);
+  for (const kept of [live, unmarked, foreign, fresh]) assert.equal(existsSync(kept), true, kept);
+});
+
+test("V3CAB-13: an unanswerable probe and HFS+-ignorable characters are treated as uncertain, so refused", (t) => {
+  const long = onVolume(t, "A".repeat(300), ["a".repeat(300)]);
+  if (long === undefined) return;
+  assert.equal(long?.existing, "a".repeat(300));
+  const root = tempDir("branch-alias-ignorable");
+  const broad = withVolumeComparison(root, [], "\u0645\u06cc\u200c\u0631\u0648\u0645", (same) => findCaseAlias("\u0645\u06cc\u200c\u0631\u0648\u0645", ["\u0645\u06cc\u0631\u0648\u0645"], same));
+  assert.equal(broad?.existing, "\u0645\u06cc\u0631\u0648\u0645");
 });

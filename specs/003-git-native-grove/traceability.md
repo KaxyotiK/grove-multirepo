@@ -2,6 +2,8 @@
 
 Every task in [tasks.md](tasks.md) cites one or more stable rows below. Requirement ranges use the identifiers defined in [spec.md](spec.md); executable witnesses are added before the row closes.
 
+Rows whose evidence is a Spec Kit analysis report (`TRACE-ANALYZE`, `TRACE-CORR-ANALYZE`, `TRACE-CONV-ANALYZE`) and rows citing `FR-051B` or `003-git-native-grove-SC-014` record the process before constitution 7.0.0. They are historical evidence and impose no current gate; new work is evidenced by passing scenario witnesses.
+
 | Ledger row | Requirements/outcomes | Owning tasks | Executable witness |
 |---|---|---|---|
 | TRACE-BASE | FR-047, FR-051A | T001 | baseline review; full v2 command run |
