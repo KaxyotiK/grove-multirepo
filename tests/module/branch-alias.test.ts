@@ -1,6 +1,6 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { branchFoldLockKey, findCaseAlias, withVolumeComparison } from "../../src/git/branch-alias.ts";
 import { buildCreationOperationPlan } from "../../src/model/plan.ts";
@@ -13,7 +13,7 @@ function onVolume(t: TestContext, branch: string, names: string[]): ReturnType<t
   let folding = true;
   try { mkdirSync(join(root, "head")); folding = false; } catch { /* the volume folds */ }
   if (!folding) { t.skip("temporary volume is case-sensitive"); return undefined; }
-  return withVolumeComparison(root, root, branch, (same) => findCaseAlias(branch, names, same));
+  return withVolumeComparison(root, [root], branch, (same) => findCaseAlias(branch, names, same));
 }
 
 test("V3CAB-02: byte-identical and unrelated names are not case aliases", (t) => {
@@ -52,4 +52,29 @@ test("V3CAB-07: the volume decides: sharp S variants are aliases, dotless i is n
   assert.equal(sharp?.existing, "ẞ");
   assert.equal(onVolume(t, "ı", ["i", "I"]), null);
   assert.equal(branchFoldLockKey("r", "ß"), branchFoldLockKey("r", "ẞ"));
+});
+
+test("V3CAB-10: with no probe on the ref store's volume Grove refuses when unsure", () => {
+  const root = tempDir("branch-alias-unsure");
+  const broad = (branch: string, names: string[]) => withVolumeComparison(root, [], branch, (same) => findCaseAlias(branch, names, same));
+  assert.equal(broad("\u00df", ["\u1e9e"])?.existing, "\u1e9e");
+  assert.equal(broad("stra\u00dfe", ["strasse"])?.existing, "strasse");
+  assert.equal(broad("caf\u00e9", ["cafe"])?.existing, "cafe");
+  assert.equal(broad("abc", ["ABC"])?.existing, "ABC");
+  assert.equal(broad("abc", ["abd", "ab/c"]), null);
+});
+
+test("V3CAB-11: probes left by interrupted commands are swept and a fresh one is kept", (t) => {
+  const root = tempDir("branch-alias-sweep");
+  mkdirSync(join(root, "HEAD"));
+  try { mkdirSync(join(root, "head")); t.skip("temporary volume is case-sensitive"); return; } catch { /* folds */ }
+  const stale = join(root, "grove-case-probe-stale1");
+  const fresh = join(root, "grove-case-probe-fresh1");
+  mkdirSync(join(stale, "names", "x"), { recursive: true });
+  mkdirSync(fresh);
+  const old = new Date(Date.now() - 60 * 60 * 1000);
+  utimesSync(stale, old, old);
+  withVolumeComparison(root, [root], "abc", (same) => findCaseAlias("abc", ["ABC"], same));
+  assert.equal(existsSync(stale), false);
+  assert.equal(existsSync(fresh), true);
 });

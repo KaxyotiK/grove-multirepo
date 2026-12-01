@@ -277,3 +277,16 @@ test("V3CAB-09: reconcile does not configure an upstream after the worktree's br
   assert.equal(spawnSync("git", ["config", "--get", "branch.topic/X.remote"], { cwd: anchor }).status, 1);
   assert.equal(git(path, ["symbolic-ref", "HEAD"]), "refs/heads/topic/x");
 });
+
+test("V3CAB-11: a branch whose loose ref path fits the volume is not rejected by probe path length", (t) => {
+  const fx = seeded(t);
+  if (!fx) return;
+  const anchor = managedAnchorPath(fx, "alpha");
+  // Git also writes logs/refs/heads/<branch>, the longest path it needs; leave it a few bytes of room.
+  const budget = 1020 - Buffer.byteLength(join(anchor, "logs", "refs", "heads")) - 1;
+  const parts = Array.from({ length: 5 }, (_, index) => `${"p".repeat(Math.floor(budget / 5) - 2)}${index}`);
+  const branch = parts.join("/").slice(0, budget);
+  const run = fx.grove(["--json", "new", "Long", "--repo", "alpha", "--branch", `alpha=${branch}`, "--from", "alpha=main"]);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.deepEqual(readdirSync(join(fx.root, ".grove")).filter((entry) => entry.startsWith("grove-case-probe-")), []);
+});
