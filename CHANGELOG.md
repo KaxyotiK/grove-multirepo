@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2
+
+- On a case-insensitive volume, `new`, `tree add`, and `trunk add` refuse a branch whose name the volume stores as an existing, checked-out (including unborn), or preferred-remote branch, at the full name or a leading directory (`abc` vs `ABC`, `xy/two` vs `XY/one`, `ß` vs `ẞ`). Git keeps such names in one ref file, so Grove previously could put two worktrees on one branch, or leave a worktree whose branch vanished after Git packed its refs. The error names the existing spelling and how to request it. Grove asks the repository's own volume which names fold together; for a linked repository on a different volume from the workspace it refuses when unsure, which can refuse a non-ASCII name that only resembles an existing one (for example `straße` beside `strasse`). Case-sensitive volumes and reftable repositories are unaffected.
+- Multi-repository `new` rechecks each repository just before creating its worktree, and `reconcile` does not resume an interrupted creation onto a case variant or configure an upstream after a case-only rename.
+
 ## 0.1.1
 
 - Archive refuses and itemizes unobserved Git-marked Tree content when its repository cannot be inspected, leaving worktree registrations and files in place.
@@ -12,10 +17,6 @@
 - Lifecycle recovery errors identify the pending operation and the exact `grove reconcile` command.
 - Independent interrupted `repo add` operations can all resume after unrelated workspace config updates; real alias and path conflicts still refuse.
 - `grove delete` uses fewer Git calls for Groves with multiple Trees while retaining its work and loose-content safety checks.
-
-## Unreleased
-
-- On a case-insensitive volume, `new`, `tree add`, and `trunk add` refuse a branch whose name differs only in case from an existing, checked-out, or preferred-remote branch, including at a leading directory (`abc` vs `ABC`, `xy/two` vs `XY/one`). Git stores such names as one ref, so Grove previously could put two worktrees on one branch, or leave a worktree whose branch vanished after Git packed its refs. The error names the existing spelling to adopt with `--branch`. Multi-repository `new` rechecks each repository just before creating its worktree, and `reconcile` does not resume an interrupted creation onto a case variant.
 - Interrupted deletion now resumes through empty grouped Tree slots left by native moves and `fix --move`, including Groves created with `new --all`; files inside those slots remain protected by exact destructive consent.
 
 ## 0.1.0
