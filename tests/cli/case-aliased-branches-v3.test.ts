@@ -113,3 +113,88 @@ test("V3CAB-01: a case variant created natively after planning is refused by the
     gate.dispose();
   }
 });
+
+test("V3CAB-03: a pending creation on feature/one does not block an unrelated feature/two", (t) => {
+  const fx = seeded(t);
+  if (!fx) return;
+  const anchor = managedAnchorPath(fx, "alpha");
+  const oid = git(anchor, ["rev-parse", "main"]);
+  const path = join(fx.root, "groves", "P", "trees", "P@alpha");
+  const gate = createGitGate(["worktree", "add", "-b", "feature/one", "--", path, oid], { failExitCode: 42 });
+  try {
+    const failed = fx.grove(["--json", "new", "P", "--repo", "alpha", "--branch", "alpha=feature/one", "--from", "alpha=main"], { env: gate.env });
+    assert.notEqual(failed.status, 0, failed.stdout);
+  } finally {
+    gate.dispose();
+  }
+  assert.equal(state(fx).operations.length > 0, true);
+  const sibling = fx.grove(["--json", "new", "S", "--repo", "alpha", "--branch", "alpha=feature/two", "--from", "alpha=main"]);
+  assert.equal(sibling.status, 0, sibling.stdout + sibling.stderr);
+});
+
+test("V3CAB-04: multi-repository new rechecks each target immediately before its mutation", async (t) => {
+  const fx = makeFixture({ repos: { alpha: [], beta: [] } });
+  assert.equal(fx.grove(["init"]).status, 0);
+  for (const name of ["alpha", "beta"]) assert.equal(fx.grove(["repo", "add", fx.repos.find((repo) => repo.name === name)!.origin, "--name", name]).status, 0);
+  const alpha = managedAnchorPath(fx, "alpha");
+  const beta = managedAnchorPath(fx, "beta");
+  if (!foldsNames(beta)) { t.skip("temporary volume is case-sensitive"); return; }
+  const path = join(fx.root, "groves", "M", "trees", "M@alpha");
+  const gate = createGitGate(["worktree", "add", "-b", "ab/two", "--", path, git(alpha, ["rev-parse", "main"])]);
+  const command = spawnFaultProcess(process.execPath, [CLI, "--json", "new", "M", "--repo", "alpha", "--repo", "beta", "--branch", "alpha=ab/two", "--branch", "beta=ab/two", "--from", "alpha=main", "--from", "beta=main"], {
+    cwd: fx.root, env: { ...process.env, HOME: fx.home, ...gate.env },
+  });
+  try {
+    await waitForGitGate(gate, command);
+    git(beta, ["branch", "AB/one", "main"]);
+    gate.release();
+    await command.closed;
+    const result = JSON.parse(command.stdout());
+    assert.equal(result.outcome, "partial", command.stdout());
+    const betaTarget = result.targets.find((target: { selector: { repositoryAlias: string } }) => target.selector.repositoryAlias === "beta");
+    assert.equal(betaTarget.reason, "stale-plan");
+    assert.equal(git(beta, ["worktree", "list", "--porcelain"]).includes("ab/two"), false);
+    assert.equal(git(beta, ["for-each-ref", "--format=%(refname)", "refs/heads/AB"]), "refs/heads/AB/one");
+  } finally {
+    if (command.child.exitCode === null && command.child.signalCode === null) await killAndReapFaultProcess(command);
+    gate.dispose();
+  }
+});
+
+test("V3CAB-05: reconcile never resumes an interrupted creation onto a case variant of its branch", async (t) => {
+  const fx = seeded(t);
+  if (!fx) return;
+  const anchor = managedAnchorPath(fx, "alpha");
+  const path = join(fx.root, "groves", "U", "trees", "U@alpha");
+  const gate = createGitGate(["worktree", "add", "-b", "Upgrade", "--", path, git(anchor, ["rev-parse", "main"])]);
+  const command = spawnFaultProcess(process.execPath, [CLI, "new", "U", "--repo", "alpha", "--branch", "alpha=Upgrade", "--from", "alpha=main"], {
+    cwd: fx.root, env: { ...process.env, HOME: fx.home, ...gate.env },
+  });
+  try {
+    await waitForGitGate(gate, command);
+    await killAndReapFaultProcess(command);
+  } finally {
+    gate.dispose();
+  }
+  // While the creation is interrupted, native Git checks out the lowercase spelling elsewhere.
+  const elsewhere = join(fx.root, "native-upgrade");
+  git(anchor, ["worktree", "add", "-q", "-b", "upgrade", "--", elsewhere, "main"]);
+  const resumed = fx.grove(["--json", "reconcile"]);
+  assert.notEqual(resumed.status, 0, resumed.stdout);
+  const worktrees = git(anchor, ["worktree", "list", "--porcelain"]);
+  assert.equal(worktrees.includes(path), false, worktrees);
+  assert.equal(worktrees.includes("branch refs/heads/Upgrade"), false, worktrees);
+});
+
+test("V3CAB-06: letters APFS folds beyond simple lowercase and branches under a nested remote name are compared", (t) => {
+  const fx = seeded(t);
+  if (!fx) return;
+  const anchor = managedAnchorPath(fx, "alpha");
+  git(anchor, ["branch", "Σ", "main"]);
+  assertRefused(fx, ["new", "Sigma", "--repo", "alpha", "--branch", "alpha=ς", "--from", "alpha=main"], "ς", "Σ", "--branch alpha=Σ");
+  // origin owns refs/remotes/origin/team/FromOrigin even though a remote named origin/team exists.
+  git(anchor, ["update-ref", "refs/remotes/origin/team/FromOrigin", "main"]);
+  git(anchor, ["config", "remote.origin/team.url", fx.repos[0]!.origin]);
+  git(anchor, ["config", "remote.origin/team.fetch", "+refs/heads/*:refs/remotes/other-namespace/*"]);
+  assertRefused(fx, ["new", "Nested", "--repo", "alpha", "--branch", "alpha=team/fromorigin", "--from", "alpha=main"], "team/fromorigin", "origin/team/FromOrigin", "--branch alpha=team/FromOrigin");
+});

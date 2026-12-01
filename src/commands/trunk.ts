@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, resolve as resolvePath } from "node:path";
 import { GroveError } from "../errors.ts";
-import { assertNoCaseAliasedBranch } from "../git/branch-alias.ts";
+import { assertNoCaseAliasedBranch, branchFoldLockKey } from "../git/branch-alias.ts";
 import { Git, createGitRunner } from "../git/adapter.ts";
 import { assertRecordedWork, assertWorktreeHeadRetained, consentAllows, destructiveConsent, isDirty, porcelainStatus } from "../git/worktree.ts";
 import { requireWorkspace } from "../config/workspace.ts";
@@ -40,7 +40,7 @@ async function addTrunk(ctx: CommandContext, repoRef: string, branch: string, fr
   if (registration.location.kind === "linked") { const claimantPath = repository.worktrees.find((worktree) => worktree.branch?.utf8 === `refs/heads/${branch}`)?.path.utf8 ?? repository.worktrees.find((worktree) => worktree.path.utf8 !== null)?.path.utf8 ?? registration.location.commonGitDir; throw new GroveError({ kind: "refused-policy", what: `Cannot add trunk ${branch}; linked checkout ${claimantPath} is externally owned`, why: "repo link grants observation and Tree orchestration, not trunk-management consent", remedy: `Use native Git at ${claimantPath}, or register a managed repository with \`grove repo add\`.`, detail: { repositoryId: registration.id, branch, claimantPath } }); }
   const valid = await g.tryRun(repository.commonGitDir, ["check-ref-format", "--branch", branch]);
   if (valid.exitCode !== 0) throw new GroveError({ kind: "invalid-input", what: `Invalid branch "${branch}"`, why: valid.stderr.trim().split("\n")[0] ?? "Git rejected it", remedy: "Choose a Git-valid branch." });
-  await assertNoCaseAliasedBranch(g, { commonGitDir: repository.commonGitDir, branch, remote: registration.remote, worktreeBranches: repository.worktrees.map((worktree) => worktree.branch?.utf8), repositoryId: registration.id, hint: (name) => `grove trunk add ${registration.name} ${name}` });
+  await assertNoCaseAliasedBranch(g, { commonGitDir: repository.commonGitDir, branch, remote: registration.remote, repositoryId: registration.id, hint: (name) => `grove trunk add ${registration.name} ${name}` });
   assertTargetsAvailable(ws.root, [`repository:${registration.id}:branch:${branch}`]);
   const allocation = allocateDir({
     branch,
@@ -68,7 +68,7 @@ async function addTrunk(ctx: CommandContext, repoRef: string, branch: string, fr
   const { mode, oid, upstream } = branchPlan;
   const sourceRevision = mode === "remote" ? remoteRef : mode === "new" ? (from ?? null) : `refs/heads/${branch}`;
   const operationPlan = buildCreationOperationPlan("trunk-add", { repositoryId: registration.id }, [{ repositoryId: registration.id, repositoryAlias: registration.name, commonGitDir: repository.commonGitDir, path, branch, oid, mode, upstream, sourceRevision, upstreamOid: upstream ? oid : null }]);
-  return withOperationTargetLocks(ws.root, operationPlan.targetLocks, "trunk-add", async () => {
+  return withOperationTargetLocks(ws.root, [...operationPlan.targetLocks, branchFoldLockKey(registration.id, branch)], "trunk-add", async () => {
   assertTargetsAvailable(ws.root, operationPlan.targetLocks);
   resolveLayoutTarget(snapshot.layout, path);
   if (existsSync(path)) throw new GroveError({ kind: "refused-conflict", what: `Trunk target ${path} changed after planning`, why: "the path is now occupied", remedy: "Inspect it and retry." });
@@ -76,7 +76,7 @@ async function addTrunk(ctx: CommandContext, repoRef: string, branch: string, fr
   const currentRepository = currentSnapshot.repositories.find((candidate) => candidate.registration?.id === registration.id);
   const claimant = currentRepository?.worktrees.find((worktree) => worktree.branch?.utf8 === `refs/heads/${branch}` && worktree.path.utf8 !== path);
   if (claimant?.path.utf8) throw new GroveError({ kind: "refused-conflict", what: `Branch ${branch} is already checked out at ${claimant.path.utf8}`, why: "Git permits one attached worktree for a local branch", remedy: `Remove or detach the claimant at ${claimant.path.utf8}, or choose another branch.`, detail: { repositoryId: registration.id, branch, claimantPath: claimant.path.utf8 } });
-  await assertNoCaseAliasedBranch(g, { commonGitDir: repository.commonGitDir, branch, remote: registration.remote, worktreeBranches: (currentRepository?.worktrees ?? []).map((worktree) => worktree.branch?.utf8), repositoryId: registration.id, hint: (name) => `grove trunk add ${registration.name} ${name}` });
+  await assertNoCaseAliasedBranch(g, { commonGitDir: repository.commonGitDir, branch, remote: registration.remote, repositoryId: registration.id, hint: (name) => `grove trunk add ${registration.name} ${name}` });
   const current = await g.tryRun(repository.commonGitDir, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`]);
   const currentOid = current.exitCode === 0 ? current.stdout.trim().toLowerCase() : null;
   if ((mode === "existing" && currentOid !== oid) || (mode !== "existing" && currentOid !== null)) throw new GroveError({ kind: "refused-conflict", what: `Branch ${branch} changed after planning`, why: "the exact planned ref state is stale", remedy: "Retry from fresh observed state." });

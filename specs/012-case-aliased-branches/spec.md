@@ -77,7 +77,9 @@ A user who adopts the existing spelling, or who works on a case-sensitive volume
 - **FR-002**: Existing names are the repository's local branches, the branches attached to its worktrees, and the branches of its preferred remote.
 - **FR-003**: A ref store folds names when it uses the files backend and its common Git directory is on a case-insensitive volume. The reftable backend and case-sensitive volumes never refuse under this rule.
 - **FR-004**: The error MUST name the requested branch and the existing spelling, and the remedy MUST name the existing spelling in the command's own syntax (respelling only the directory for a leading-directory alias) or tell the user to choose a name that differs by more than letter case.
-- **FR-005**: The check MUST repeat under the operation lock before mutation, and creations of branches that could alias one another MUST share a target lock so concurrent requests serialize.
+- **FR-005**: The check MUST repeat under the operation lock before mutation, and creations of branches that could alias one another MUST share a lock while they run so concurrent requests serialize; that lock MUST NOT be recorded in an operation's durable target locks, so a pending operation does not block an unrelated sibling branch (`V3CAB-03`, found by post-merge validation).
+- **FR-009**: Folding MUST cover letters the volume folds beyond simple lowercase, and a loose ref the volume resolves under another spelling MUST count as an alias (`V3CAB-06`).
+- **FR-010**: Multi-repository `new` MUST repeat the check for each target immediately before its mutation (`V3CAB-04`), and `reconcile` MUST NOT resume a creation onto a case variant (`V3CAB-05`).
 - **FR-008**: Adopting a local branch spelled exactly as requested MUST NOT be refused because the preferred remote spells it differently.
 - **FR-006**: Add a new acceptance scenario ID to the v3 acceptance scenarios with an executable witness that fails before the production change.
 - **FR-007**: Amend only the v3 CLI contract; do not change the stable v2 citation authority.
