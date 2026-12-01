@@ -26,6 +26,17 @@ import { centralGroveManifest } from "../paths/layout.ts";
 import { isGitDirectory } from "./files.ts";
 import { auditDiagnostics } from "./doctor.ts";
 import { captureAcquisitionRemoteProof, isStandardAcquisitionPath, isStandardBareInitScaffold, matchesAcquisitionAnchorProof, matchesAcquisitionGenesis } from "../store/acquisition-anchor.ts";
+import { branchFoldLockKey, findBranchAlias } from "../git/branch-alias.ts";
+
+
+/** Transient fold locks for a resumed creation's branches (cli-surface-v3.md, `V3CAB-03`); never recorded. */
+function creationFoldLockKeys(record: OperationRecord): string[] {
+  return record.steps.flatMap((step) => {
+    const input = step.input as Record<string, unknown> | undefined;
+    const repositoryId = (step.selector as Record<string, unknown> | undefined)?.repositoryId;
+    return step.kind === "worktree-add" && typeof input?.branch === "string" && typeof repositoryId === "string" ? [branchFoldLockKey(repositoryId, input.branch)] : [];
+  });
+}
 
 function stepInput(step: OperationStep): Record<string, unknown> {
   if (typeof step.input !== "object" || step.input === null) throw new GroveError({ kind: "config", what: `Operation step ${step.id} has invalid input`, why: "the persisted input is not an object", remedy: "Inspect the durable operation record." });
@@ -815,6 +826,10 @@ async function resumeOperation(root: string, record: OperationRecord, git: Git):
       const branchExists = branchOid.exitCode === 0;
       if (branchExists && branchOid.stdout.trim().toLowerCase() !== oid) { recordStepFailure(record, step.id, "conflicted", "stale-plan", { branchOid: branchOid.stdout.trim() }); return { id: record.id, state: record.state, completed, problem: "stale-plan" }; }
       if (!branchExists && mode === "existing") { recordStepFailure(record, step.id, "conflicted", "stale-plan", { branchMissing: true }); return { id: record.id, state: record.state, completed, problem: "stale-plan" }; }
+      // A case variant of the planned branch would share its ref file; never resume onto it, including
+      // for records written before this check existed (V3CAB-05).
+      const caseAlias = await findBranchAlias(git, repository.commonGitDir, branch, registration.remote, join(root, ".grove"));
+      if (caseAlias) { recordStepFailure(record, step.id, "conflicted", "stale-plan", { caseAlias: caseAlias.shown }); return { id: record.id, state: record.state, completed, problem: "stale-plan" }; }
       ensurePending(record, step, step.preState ?? { pathAbsent: true, branch, oid, mode });
       resolveLayoutTarget(snapshot.layout, path);
       mkdirSync(dirname(path), { recursive: true });
@@ -846,6 +861,9 @@ async function resumeOperation(root: string, record: OperationRecord, git: Git):
       if (!registration || !repository || repository.problem || repository.commonGitDir !== commonGitDir || identity?.commonGitDir.canonicalUtf8 !== commonGitDir) { recordStepFailure(record, step.id, "conflicted", "stale-plan", { expectedCommonGitDir: commonGitDir, observedCommonGitDir: repository?.commonGitDir ?? identity?.commonGitDir.canonicalUtf8 ?? null }); return { id: record.id, state: record.state, completed, problem: "stale-plan" }; }
       const head = await git.currentHead(path).catch(() => null);
       const currentUpstreamOid = await git.tryRun(path, ["rev-parse", "--verify", "--end-of-options", `${upstream}^{commit}`]);
+      // The worktree must still be on the planned branch's exact spelling: after a native case-only
+      // rename, configuring the planned spelling would leave the actual branch without an upstream (V3CAB-07).
+      if (head && head.branch?.utf8 !== `refs/heads/${branch}`) { recordStepFailure(record, step.id, "conflicted", "stale-plan", { expectedBranch: `refs/heads/${branch}`, observedBranch: head.branch?.utf8 ?? null }); return { id: record.id, state: record.state, completed, problem: "stale-plan" }; }
       if (!head || head.oid !== oid || currentUpstreamOid.exitCode !== 0 || currentUpstreamOid.stdout.trim().toLowerCase() !== upstreamOid) { recordStepFailure(record, step.id, "conflicted", "stale-plan", { headOid: head?.oid ?? null, upstreamOid: currentUpstreamOid.stdout.trim() || null }); return { id: record.id, state: record.state, completed, problem: "stale-plan" }; }
       const current = await git.upstream(path);
       if (current?.utf8 === upstream) { ensurePending(record, step, step.preState ?? { observedAfterCrash: true }); recordCompleted(record, step.id, { branch, upstream, observedAfterCrash: true }); completed.push(step.id); continue; }
@@ -1030,7 +1048,7 @@ async function reconcileHandler(ctx: CommandContext): Promise<number> {
         closeInterruptedSyncAttempt(operation);
         resumed.push({ id: operation.id, state: "interrupted-observation", completed: [], problem: null });
       } else {
-        resumed.push(await withOperationTargetLocks(ws.root, operation.targetLocks, `reconcile-${operation.id}`, async () => {
+        resumed.push(await withOperationTargetLocks(ws.root, [...operation.targetLocks, ...creationFoldLockKeys(operation)], `reconcile-${operation.id}`, async () => {
           assertTargetsAvailable(ws.root, operation.targetLocks, operation.id);
           const completedBefore = new Set(operation.steps.filter((step) => step.classification === "completed").map((step) => step.id));
           let recovery: RecoveryResult;

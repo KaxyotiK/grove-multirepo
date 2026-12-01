@@ -18,6 +18,7 @@
 | `009-file-surface-state-exclusion` | 10th | Excludes `.grove/` from the workspace-scoped file surface; amended to refuse credentialed `repo add` remotes and exclude repository stores. Amends `003`'s contracts. |
 | `010-self-contained-v3-contracts` | 11th | Moves the proposal rules the v3 contracts relied on into them; deletes the proposal. |
 | `011-doctor-steal-marker` | 12th | Makes the read-only lock audit diagnose automatically recoverable orphaned `.steal` markers. |
+| `012-case-aliased-branches` | 13th | Refuses branch names that a case-insensitive ref store folds onto an existing branch. Amends `003`'s contracts. |
 
 So `004`–`008` all predate both `003-` directories, and `003-` is ambiguous on its own — always name the full directory. This is also why success-criteria IDs are namespaced by full directory name (`003-git-native-grove-SC-004`) rather than by number: `003-SC-004` would still be ambiguous.
 
