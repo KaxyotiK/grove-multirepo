@@ -3,8 +3,8 @@
  * after the creation matrix; feature specs/012-case-aliased-branches.
  */
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test, type TestContext } from "node:test";
 import { cleanupTempDirs } from "../testkit/tmp.ts";
@@ -197,4 +197,83 @@ test("V3CAB-06: letters APFS folds beyond simple lowercase and branches under a 
   git(anchor, ["config", "remote.origin/team.url", fx.repos[0]!.origin]);
   git(anchor, ["config", "remote.origin/team.fetch", "+refs/heads/*:refs/remotes/other-namespace/*"]);
   assertRefused(fx, ["new", "Nested", "--repo", "alpha", "--branch", "alpha=team/fromorigin", "--from", "alpha=main"], "team/fromorigin", "origin/team/FromOrigin", "--branch alpha=team/FromOrigin");
+});
+
+test("V3CAB-07: the volume decides which spellings alias, including unborn and packed branches", (t) => {
+  const fx = seeded(t);
+  if (!fx) return;
+  const anchor = managedAnchorPath(fx, "alpha");
+  // An unborn worktree on capital sharp S: its branch has no ref, only a symbolic HEAD.
+  const unborn = join(fx.root, "native-unborn");
+  git(anchor, ["worktree", "add", "-q", "--orphan", "-b", "ẞ", unborn]);
+  assertRefused(fx, ["new", "Sharp", "--repo", "alpha", "--branch", "alpha=ß", "--from", "alpha=main"], "ß", "ẞ", "--branch alpha=ẞ");
+  // A packed ref has no loose file to collide with, but packing and later writes would still alias.
+  git(anchor, ["branch", "ẞ2", "main"]);
+  git(anchor, ["pack-refs", "--all", "--prune"]);
+  assertRefused(fx, ["new", "Packed", "--repo", "alpha", "--branch", "alpha=ß2", "--from", "alpha=main"], "ß2", "ẞ2", "--branch alpha=ẞ2");
+  // APFS keeps dotless i apart from i; origin/HEAD and an empty directory are not branches.
+  git(anchor, ["branch", "i", "main"]);
+  git(anchor, ["remote", "set-head", "origin", "main"]);
+  mkdirSync(join(anchor, "refs", "heads", "EMPTY"));
+  for (const [grove, branch] of [["Dotless", "ı"], ["Symbolic", "head/child"], ["Empty", "empty"]] as const) {
+    const run = fx.grove(["--json", "new", grove, "--repo", "alpha", "--branch", `alpha=${branch}`, "--from", "alpha=main"]);
+    assert.equal(run.status, 0, `${branch}: ${run.stdout}${run.stderr}`);
+  }
+});
+
+test("V3CAB-08: a Git failure in a later target's recheck still reports the partial result and operation", async (t) => {
+  const fx = makeFixture({ repos: { alpha: [], beta: [] } });
+  assert.equal(fx.grove(["init"]).status, 0);
+  for (const name of ["alpha", "beta"]) assert.equal(fx.grove(["repo", "add", fx.repos.find((repo) => repo.name === name)!.origin, "--name", name]).status, 0);
+  const alpha = managedAnchorPath(fx, "alpha");
+  if (!foldsNames(managedAnchorPath(fx, "beta"))) { t.skip("temporary volume is case-sensitive"); return; }
+  const path = join(fx.root, "groves", "M", "trees", "M@alpha");
+  const addAlpha = ["worktree", "add", "-b", "M", "--", path, git(alpha, ["rev-parse", "main"])];
+  const listRefs = ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin"];
+  const gate = createGitGate([addAlpha, listRefs]);
+  const configPath = gate.env.GROVE_TEST_GIT_GATE_CONFIG!;
+  const config = JSON.parse(readFileSync(configPath, "utf8"));
+  writeFileSync(configPath, JSON.stringify({ ...config, exactGitArgs: [addAlpha] }));
+  const command = spawnFaultProcess(process.execPath, [CLI, "--json", "new", "M", "--repo", "alpha", "--repo", "beta"], {
+    cwd: fx.root, env: { ...process.env, HOME: fx.home, ...gate.env },
+  });
+  try {
+    await waitForGitGate(gate, command);
+    // From now on the alias listing fails; the paused alpha worktree add then continues.
+    writeFileSync(configPath, JSON.stringify({ ...config, exactGitArgs: [listRefs], failExitCode: 128 }));
+    gate.release();
+    await command.closed;
+    const result = JSON.parse(command.stdout());
+    assert.equal(result.outcome, "partial", command.stdout());
+    assert.equal(typeof result.operationId, "string");
+    const byRepo = (alias: string) => result.targets.find((target: { selector: { repositoryAlias: string } }) => target.selector.repositoryAlias === alias);
+    assert.equal(byRepo("alpha").reason, null);
+    assert.equal(byRepo("beta").reason, "git-failed");
+  } finally {
+    if (command.child.exitCode === null && command.child.signalCode === null) await killAndReapFaultProcess(command);
+    gate.dispose();
+  }
+});
+
+test("V3CAB-09: reconcile does not configure an upstream after the worktree's branch was renamed by case only", async (t) => {
+  const fx = seeded(t);
+  if (!fx) return;
+  const anchor = managedAnchorPath(fx, "alpha");
+  const path = join(fx.root, "groves", "R", "trees", "R@alpha");
+  const gate = createGitGate(["branch", "--set-upstream-to", "origin/topic/X", "topic/X"]);
+  const command = spawnFaultProcess(process.execPath, [CLI, "new", "R", "--repo", "alpha", "--branch", "alpha=topic/X"], {
+    cwd: fx.root, env: { ...process.env, HOME: fx.home, ...gate.env },
+  });
+  try {
+    await waitForGitGate(gate, command);
+    await killAndReapFaultProcess(command);
+  } finally {
+    gate.dispose();
+  }
+  git(path, ["branch", "-m", "topic/X", "renaming"]);
+  git(path, ["branch", "-m", "renaming", "topic/x"]);
+  const resumed = fx.grove(["--json", "reconcile"]);
+  assert.notEqual(resumed.status, 0, resumed.stdout);
+  assert.equal(spawnSync("git", ["config", "--get", "branch.topic/X.remote"], { cwd: anchor }).status, 1);
+  assert.equal(git(path, ["symbolic-ref", "HEAD"]), "refs/heads/topic/x");
 });

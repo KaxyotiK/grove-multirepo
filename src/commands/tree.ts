@@ -3,7 +3,7 @@
  * work-safe and retains every ref. Branch deletion is exclusively a native Git action.
  */
 import { existsSync, mkdirSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { GroveError } from "../errors.ts";
 import { assertNoCaseAliasedBranch, branchFoldLockKey } from "../git/branch-alias.ts";
 import { Git, createGitRunner } from "../git/adapter.ts";
@@ -44,7 +44,7 @@ async function addTree(ctx: CommandContext, groveRef: string, repoRef: string, n
   assertTargetsAvailable(ws.root, [`grove:${grove.name}`, `repository:${registration.id}:branch:${branch}`]);
   const branchCheck = await g.tryRun(repository.commonGitDir, ["check-ref-format", "--branch", branch]);
   if (branchCheck.exitCode !== 0) throw new GroveError({ kind: "invalid-input", what: `Invalid branch "${branch}"`, why: branchCheck.stderr.trim().split("\n")[0] ?? "Git rejected it", remedy: "Choose a Git-valid branch." });
-  await assertNoCaseAliasedBranch(g, { commonGitDir: repository.commonGitDir, branch, remote: registration.remote, repositoryId: registration.id, hint: (name) => `--branch ${name}` });
+  await assertNoCaseAliasedBranch(g, { commonGitDir: repository.commonGitDir, branch, remote: registration.remote, repositoryId: registration.id, probeRoot: join(ws.root, ".grove"), hint: (name) => `--branch ${name}` });
   const path = expandTreePath(snapshot.layout, grove.name, tree, registration.name);
   resolveLayoutTarget(snapshot.layout, path);
   assertPathLimits(path, `Tree path for ${registration.name}`);
@@ -89,7 +89,7 @@ async function addTree(ctx: CommandContext, groveRef: string, repoRef: string, n
   const currentRepository = currentSnapshot.repositories.find((candidate) => candidate.registration?.id === registration.id);
   const claimant = currentRepository?.worktrees.find((worktree) => worktree.branch?.utf8 === `refs/heads/${branch}` && worktree.path.utf8 !== path);
   if (claimant?.path.utf8) throw new GroveError({ kind: "refused-conflict", what: `Branch ${branch} is already checked out at ${claimant.path.utf8}`, why: "Git permits one attached worktree for a local branch", remedy: `Remove or detach the claimant at ${claimant.path.utf8}, or choose another branch.`, detail: { repositoryId: registration.id, branch, claimantPath: claimant.path.utf8 } });
-  await assertNoCaseAliasedBranch(g, { commonGitDir: repository.commonGitDir, branch, remote: registration.remote, repositoryId: registration.id, hint: (name) => `--branch ${name}` });
+  await assertNoCaseAliasedBranch(g, { commonGitDir: repository.commonGitDir, branch, remote: registration.remote, repositoryId: registration.id, probeRoot: join(ws.root, ".grove"), hint: (name) => `--branch ${name}` });
   const current = await g.tryRun(repository.commonGitDir, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`]);
   const currentOid = current.exitCode === 0 ? current.stdout.trim().toLowerCase() : null;
   if ((mode === "existing" && currentOid !== oid) || (mode !== "existing" && currentOid !== null)) throw new GroveError({ kind: "refused-conflict", what: `Branch ${branch} changed after planning`, why: "the exact planned ref state is stale", remedy: "Retry from fresh observed state." });

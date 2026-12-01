@@ -828,7 +828,7 @@ async function resumeOperation(root: string, record: OperationRecord, git: Git):
       if (!branchExists && mode === "existing") { recordStepFailure(record, step.id, "conflicted", "stale-plan", { branchMissing: true }); return { id: record.id, state: record.state, completed, problem: "stale-plan" }; }
       // A case variant of the planned branch would share its ref file; never resume onto it, including
       // for records written before this check existed (V3CAB-05).
-      const caseAlias = await findBranchAlias(git, repository.commonGitDir, branch, registration.remote);
+      const caseAlias = await findBranchAlias(git, repository.commonGitDir, branch, registration.remote, join(root, ".grove"));
       if (caseAlias) { recordStepFailure(record, step.id, "conflicted", "stale-plan", { caseAlias: caseAlias.shown }); return { id: record.id, state: record.state, completed, problem: "stale-plan" }; }
       ensurePending(record, step, step.preState ?? { pathAbsent: true, branch, oid, mode });
       resolveLayoutTarget(snapshot.layout, path);
@@ -861,6 +861,9 @@ async function resumeOperation(root: string, record: OperationRecord, git: Git):
       if (!registration || !repository || repository.problem || repository.commonGitDir !== commonGitDir || identity?.commonGitDir.canonicalUtf8 !== commonGitDir) { recordStepFailure(record, step.id, "conflicted", "stale-plan", { expectedCommonGitDir: commonGitDir, observedCommonGitDir: repository?.commonGitDir ?? identity?.commonGitDir.canonicalUtf8 ?? null }); return { id: record.id, state: record.state, completed, problem: "stale-plan" }; }
       const head = await git.currentHead(path).catch(() => null);
       const currentUpstreamOid = await git.tryRun(path, ["rev-parse", "--verify", "--end-of-options", `${upstream}^{commit}`]);
+      // The worktree must still be on the planned branch's exact spelling: after a native case-only
+      // rename, configuring the planned spelling would leave the actual branch without an upstream (V3CAB-07).
+      if (head && head.branch?.utf8 !== `refs/heads/${branch}`) { recordStepFailure(record, step.id, "conflicted", "stale-plan", { expectedBranch: `refs/heads/${branch}`, observedBranch: head.branch?.utf8 ?? null }); return { id: record.id, state: record.state, completed, problem: "stale-plan" }; }
       if (!head || head.oid !== oid || currentUpstreamOid.exitCode !== 0 || currentUpstreamOid.stdout.trim().toLowerCase() !== upstreamOid) { recordStepFailure(record, step.id, "conflicted", "stale-plan", { headOid: head?.oid ?? null, upstreamOid: currentUpstreamOid.stdout.trim() || null }); return { id: record.id, state: record.state, completed, problem: "stale-plan" }; }
       const current = await git.upstream(path);
       if (current?.utf8 === upstream) { ensurePending(record, step, step.preState ?? { observedAfterCrash: true }); recordCompleted(record, step.id, { branch, upstream, observedAfterCrash: true }); completed.push(step.id); continue; }
