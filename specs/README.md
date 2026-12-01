@@ -21,12 +21,16 @@
 
 So `004`–`008` all predate both `003-` directories, and `003-` is ambiguous on its own — always name the full directory. This is also why success-criteria IDs are namespaced by full directory name (`003-git-native-grove-SC-004`) rather than by number: `003-SC-004` would still be ambiguous.
 
+## Per-feature directories are closed
+
+Every `specs/NNN-*` directory is a closed historical record, including the workflow instructions inside them (for example the Spec Kit sequence in `001-grove-cli/contracts/README.md`). Spec Kit and its specify → plan → tasks → analyze → implement pipeline were retired in constitution 7.0.0. New behaviour goes directly into `003-git-native-grove/contracts/` with a new scenario ID; do not create a new feature directory.
+
 ## Authority order
 
-1. `.specify/memory/constitution.md` — principles and governance.
+1. `specs/constitution.md` — principles and governance.
 2. `specs/001-grove-cli/contracts/` — `§` numbering and the 180 scenario IDs. Closed to new behaviour.
 3. `specs/003-git-native-grove/contracts/` — the Git-native revision. **Supersedes `001` wherever the two disagree.**
-4. `specs/<NNN>-*/spec.md` — per-feature deltas.
+4. `specs/<NNN>-*/spec.md` — historical per-feature deltas. Closed; see above.
 
 Nothing outside `specs/` is normative. The pre-ruling Git-native proposal is historical input only; the rules the v3 contracts need from it were moved into them by feature `010`.
 
