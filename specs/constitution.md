@@ -1,6 +1,23 @@
 <!--
 SYNC IMPACT REPORT
 ==================
+Version change: 6.0.1 -> 7.0.0
+Bump rationale: MAJOR - removes rules. Governance defines MAJOR as "backward-incompatible removal or redefinition of a principle or rule", and this amendment deletes two Development Workflow rules: "Every feature requirement MUST trace to a plan phase and verification; every implementation task MUST trace back to a requirement" and the prohibition on implementing while "unmapped requirements, unmapped tasks, or P0/P1 specification-analysis findings remain". The per-feature specify -> plan -> tasks -> analyze -> implement pipeline and its Spec Kit tooling are retired.
+Rationale: nothing in the build, tests, or scripts runs Spec Kit, and the tests enforce a different loop than the one the pipeline documents. From the 0.3.0 release commit to 92b88bf, the source commits created no new per-feature directory and edited the 003 contracts, traceability, and review ledgers directly; the one later feature, `012-case-aliased-branches`, ran the full pipeline and also had to amend the 003 contracts, so its spec, plan, and tasks duplicated what the contracts, scenario IDs, and ledger already record. The replacement rules state the loop the tests actually enforce: new behaviour is written into the current contracts with a new scenario ID, a test citing that ID is observed failing first, and work counts as done only when a passing test witnesses it in the scenario-traceability ledger.
+Lineage: follows 6.0.1. Historical version numbers and reports below are unchanged.
+Modified principles: none.
+Modified section: Development Workflow & Quality Gates (traceability and implementation-gate rules replaced; the constitution-conflict prohibition and the command-disposition rule are kept).
+Added sections: none.
+Removed sections: none.
+Relocated: this constitution moves from `.specify/memory/constitution.md` to `specs/constitution.md`, so the rule that nothing outside `specs/` is normative continues to hold for it.
+Migration impact: none; no runtime or workspace-schema change. No new `specs/NNN-*` feature directory is created. In `specs/003-git-native-grove/`, the contracts, traceability.md, the reviews/ ledgers, and the requirements and success criteria in spec.md stay live; plan.md and tasks.md are frozen historical records, as is every other `specs/NNN-*` directory. New behaviour goes directly into `specs/003-git-native-grove/contracts/`.
+Affected documentation: AGENTS.md, CONTRIBUTING.md, specs/README.md, and tests/module/success-criteria.test.ts updated for the new path and workflow; specs/003-git-native-grove/plan.md and tasks.md carry a frozen banner. Historical records under `specs/NNN-*/` that cite the old path are unchanged.
+Templates / references requiring follow-up: none; the Spec Kit templates, scripts, and skills are deleted.
+Deferred items: none.
+
+Superseded sync impact report follows.
+SYNC IMPACT REPORT
+==================
 Version change: 6.0.0 -> 6.0.1
 Bump rationale: PATCH - correct the stale supported-platform sentence to match the macOS-only policy already adopted in 4.0.0 and retained in Development Workflow & Quality Gates. No principle, support commitment, or verification obligation changes.
 Lineage: follows 6.0.0, present in public baseline commit 3e84630, and continues the historical VERSION LINEAGE and subsequent amendment reports below. This amendment is 6.0.1; historical version numbers and reports are unchanged.
@@ -258,10 +275,11 @@ The existing lightweight command-line toolchain remains fixed unless this consti
 
 - `specs/003-git-native-grove/spec.md` defines user-visible outcomes for the Git-native revision, and `docs/git-native-grove-proposal.md` (deleted; kept in the private development history, not in this repository) is historical technical input, not a normative source: nothing outside `specs/` is normative (ledger G-13). The contracts under `specs/003-git-native-grove/contracts/`, README, help, and examples MUST be brought into agreement before v3 completion. (`docs/future-state.md` moved to `.archive/` and is no longer a reconciliation target.)
 - Changes MUST be tests-first: contract and acceptance scenarios are written and observed failing before implementation, then implemented to green. Every phase MUST leave the repository buildable and its relevant tests passing.
-- Every feature requirement MUST trace to a plan phase and verification; every implementation task MUST trace back to a requirement. All current commands MUST have an explicit unchanged, changed, delegated, or removed disposition.
+- New or changed behaviour MUST be written into the current contracts under `specs/003-git-native-grove/contracts/` with a new acceptance scenario ID, and a changed requirement MUST be updated in `specs/003-git-native-grove/spec.md`. Contract section numbers (`§N`) and scenario IDs MUST NOT be renumbered or reused. All current commands MUST have an explicit unchanged, changed, delegated, or removed disposition.
+- A test whose title cites the new scenario ID MUST be observed failing before the implementation changes. Work counts as done only when a passing test witnesses its scenario ID in the scenario-traceability ledger (`npm run traceability`); a checked task box is not evidence.
 - Acceptance MUST include raw Git interoperability, ref retention, byte-safe observation, layout validation, diagnostic stability, interrupted-operation recovery, mixed-target machine results, and a refusal of every unsupported ownership schema that identifies the binary that refused.
 - Verification is local on macOS: every change MUST pass the full suite, the source/dependency exclusion scan, both scenario-traceability legs, a bundled-CLI build, and a clean global install under an isolated package prefix, on the developer's machine before the change is accepted. Continuous integration and additional platforms are out of scope until stated otherwise.
-- Implementation MUST NOT begin while constitution conflicts, unmapped requirements, unmapped tasks, or P0/P1 specification-analysis findings remain.
+- Implementation MUST NOT begin while a constitution conflict remains.
 - Reviews MUST verify all Core Principles. Complexity that weakens native Git interoperability, introduces hidden state, or guesses intent is rejected or requires a prior constitution amendment.
 
 ## Governance
@@ -273,4 +291,4 @@ This constitution supersedes other practices and conventions for this repository
 - Every pull request and review MUST record constitution compliance. A change that cannot satisfy the Core Principles and quality gates is rejected or deferred, never merged with an exception.
 - Runtime command and behavior details belong in authoritative specifications and contracts; this constitution governs the invariants those documents MUST honor.
 
-**Version**: 6.0.1 | **Ratified**: 2026-08-15 | **Last Amended**: 2026-09-28
+**Version**: 7.0.0 | **Ratified**: 2026-08-15 | **Last Amended**: 2026-12-01

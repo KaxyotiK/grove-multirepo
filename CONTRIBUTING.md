@@ -12,9 +12,9 @@ Thanks for your interest in Grove. Bug reports, reproductions and focused pull r
 
 Grove is spec-driven. The specification is the authority, and code follows it.
 
-- The current behaviour is specified in `specs/003-git-native-grove/`: `spec.md` and its `contracts/`.
-- The project's principles are in `.specify/memory/constitution.md`.
-- A change to behaviour starts with the spec: update the governing contract and add an acceptance scenario in `specs/003-git-native-grove/contracts/acceptance-scenarios-v3.md`, then implement it.
+- The current behaviour is specified in `specs/003-git-native-grove/`: `spec.md` and its `contracts/`. Its `plan.md` and `tasks.md` are frozen historical records; see `specs/README.md`.
+- The project's principles are in `specs/constitution.md`.
+- A change to behaviour starts with the spec: update the governing contract and add an acceptance scenario in `specs/003-git-native-grove/contracts/acceptance-scenarios-v3.md` (and the FR in `spec.md` if a requirement changes), then implement it.
 - Write the test first. A fix should come with a test that fails before the change and passes after it.
 - Cite contracts rather than restating them. `specs/001-grove-cli/contracts/` is a closed citation authority: never renumber its sections.
 

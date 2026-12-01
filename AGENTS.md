@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Grove is spec-driven with [Spec Kit](https://github.com/github/spec-kit): the specification is the authority, and code follows it. The principles that govern every change are in the constitution (`.specify/memory/constitution.md`).
+Grove is spec-driven: the specification is the authority, and code follows it. The principles that govern every change are in the constitution (`specs/constitution.md`).
 
 ## To find out how Grove should behave
 
@@ -8,11 +8,11 @@ Read the current contracts in `specs/003-git-native-grove/contracts/`. Where the
 
 ## To change behaviour
 
-1. Run `/speckit-specify` → `/speckit-plan` → `/speckit-tasks` → `/speckit-analyze` → `/speckit-implement`.
-2. Write the new rule into the current contracts and add an acceptance scenario with a new ID. Never add behaviour to the original contracts.
-3. Write a test whose title cites the scenario ID, and see it fail before you change the code.
-4. Cite contract sections (`§N`) and scenario IDs instead of restating rules. Never renumber a section or reuse an ID: tests, help text, and the traceability ledger refer to them, and `npm run traceability` and the citation test fail on a broken reference.
-5. Count work as done only when a passing test witnesses it in the ledger. A checked box in a `tasks.md` is not evidence, and `/speckit-analyze` must not read the boxes.
+1. Write the new rule into the current contracts and add an acceptance scenario with a new ID. If it changes a requirement, update that FR in `specs/003-git-native-grove/spec.md`. Never add behaviour to the original contracts, never add to the frozen `plan.md` or `tasks.md`, and never open a new `specs/NNN-*` directory.
+2. Write a test whose title cites the scenario ID, and see it fail before you change the code.
+3. Cite contract sections (`§N`) and scenario IDs instead of restating rules. Never renumber a section or reuse an ID: tests, help text, and the traceability ledger refer to them, and `npm run traceability` and the citation test fail on a broken reference.
+4. Count work as done only when a passing test witnesses it in the ledger. A checked box is not evidence.
+5. If the change conflicts with the constitution, amend the constitution first.
 
 ## To verify a change
 

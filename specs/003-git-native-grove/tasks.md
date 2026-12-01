@@ -1,5 +1,7 @@
 # Tasks: Git-native Grove
 
+> **Frozen (constitution 7.0.0).** This file is a closed historical record; do not add to it. New behaviour goes into `contracts/` with a new scenario ID, and completion evidence goes in `traceability.md` and the `reviews/` ledgers.
+
 ## Receipts for partial destruction (assessment-18 §8c)
 
 Completion evidence is in `reviews/partial-receipt-ledger.md`; checkboxes are not evidence.

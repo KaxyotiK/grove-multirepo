@@ -112,7 +112,7 @@ test("gate 2: no live requirement mandates migration, which the constitution for
   // Void requirements keep their IDs (stable citation keys) and say so; this asserts the marking
   // is there, so deleting the note without deleting the requirement fails.
   const spec = readFileSync(join("specs", FEATURE, "spec.md"), "utf8");
-  const constitution = readFileSync(join(".specify", "memory", "constitution.md"), "utf8");
+  const constitution = readFileSync(join("specs", "constitution.md"), "utf8");
   assert.match(constitution, /There is no migration path/, "the constitution rule this gate enforces has moved or been reworded");
 
   const live: string[] = [];
