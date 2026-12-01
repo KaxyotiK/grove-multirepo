@@ -290,3 +290,25 @@ test("V3CAB-11: a branch whose loose ref path fits the volume is not rejected by
   assert.equal(run.status, 0, run.stdout + run.stderr);
   assert.deepEqual(readdirSync(join(fx.root, ".grove")).filter((entry) => entry.startsWith("grove-case-probe-")), []);
 });
+
+test("V3CAB-12: reconcile does not record an upstream whose remote branch was renamed by case only", async (t) => {
+  const fx = seeded(t);
+  if (!fx) return;
+  const anchor = managedAnchorPath(fx, "alpha");
+  const gate = createGitGate(["branch", "--set-upstream-to", "origin/topic/X", "topic/X"]);
+  const command = spawnFaultProcess(process.execPath, [CLI, "new", "R", "--repo", "alpha", "--branch", "alpha=topic/X"], {
+    cwd: fx.root, env: { ...process.env, HOME: fx.home, ...gate.env },
+  });
+  try {
+    await waitForGitGate(gate, command);
+    await killAndReapFaultProcess(command);
+  } finally {
+    gate.dispose();
+  }
+  git(fx.repos[0]!.origin, ["branch", "-m", "topic/X", "renaming"]);
+  git(fx.repos[0]!.origin, ["branch", "-m", "renaming", "topic/x"]);
+  git(anchor, ["fetch", "-q", "--prune", "origin"]);
+  const resumed = fx.grove(["--json", "reconcile"]);
+  assert.notEqual(resumed.status, 0, resumed.stdout);
+  assert.equal(spawnSync("git", ["config", "--get", "branch.topic/X.merge"], { cwd: anchor }).status, 1);
+});

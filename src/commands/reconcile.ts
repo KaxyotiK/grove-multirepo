@@ -865,6 +865,10 @@ async function resumeOperation(root: string, record: OperationRecord, git: Git):
       // rename, configuring the planned spelling would leave the actual branch without an upstream (V3CAB-07).
       if (head && head.branch?.utf8 !== `refs/heads/${branch}`) { recordStepFailure(record, step.id, "conflicted", "stale-plan", { expectedBranch: `refs/heads/${branch}`, observedBranch: head.branch?.utf8 ?? null }); return { id: record.id, state: record.state, completed, problem: "stale-plan" }; }
       if (!head || head.oid !== oid || currentUpstreamOid.exitCode !== 0 || currentUpstreamOid.stdout.trim().toLowerCase() !== upstreamOid) { recordStepFailure(record, step.id, "conflicted", "stale-plan", { headOid: head?.oid ?? null, upstreamOid: currentUpstreamOid.stdout.trim() || null }); return { id: record.id, state: record.state, completed, problem: "stale-plan" }; }
+      // The upstream must exist under its exact spelling: on a folding ref store a remote branch renamed
+      // by case can still resolve through the old spelling until refs are packed (V3CAB-12).
+      const listedUpstream = await git.tryRun(path, ["for-each-ref", "--format=%(refname)", upstream]);
+      if (!listedUpstream.stdout.split("\n").includes(upstream)) { recordStepFailure(record, step.id, "conflicted", "stale-plan", { upstream, listed: listedUpstream.stdout.trim() || null }); return { id: record.id, state: record.state, completed, problem: "stale-plan" }; }
       const current = await git.upstream(path);
       if (current?.utf8 === upstream) { ensurePending(record, step, step.preState ?? { observedAfterCrash: true }); recordCompleted(record, step.id, { branch, upstream, observedAfterCrash: true }); completed.push(step.id); continue; }
       ensurePending(record, step, step.preState ?? { upstream: current?.utf8 ?? null });
