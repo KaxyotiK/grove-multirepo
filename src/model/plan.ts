@@ -1,3 +1,4 @@
+import { branchFoldLockKey } from "../git/branch-alias.ts";
 import { GroveError } from "../errors.ts";
 import type { OperationPlan } from "../store/operation.ts";
 import type { RepositoryEntry, SyncStrategy } from "./types.ts";
@@ -172,6 +173,7 @@ export function buildCreationOperationPlan(
   if (scope.grove) locks.add(`grove:${scope.grove}`);
   for (const target of ordered) {
     locks.add(`repository:${target.repositoryId}:branch:${target.branch}`);
+    locks.add(branchFoldLockKey(target.repositoryId, target.branch));
     locks.add(`worktree:${target.path}`);
   }
   return {
