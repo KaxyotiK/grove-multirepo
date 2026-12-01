@@ -1,5 +1,7 @@
 # Implementation Plan: Git-native Grove
 
+> **Frozen (constitution 7.0.0).** This file is a closed historical record; do not add to it. New behaviour goes into `contracts/` with a new scenario ID, and completion evidence goes in `traceability.md` and the `reviews/` ledgers.
+
 ## Receipts for partial destruction (assessment-18 §8c)
 
 **Authority:** constitution 6.0.0 Principle IV ruling ④; FR-023A; JSON results and CLI surface contracts; V3DES-11, V3DES-12. **Observed baseline:** at merge `bc1f480`, a forced `archive` or `delete` that fails after an earlier Tree removal returns only the failing target, and the completed step records `{registered: false, refsRetained: true}`. `reconcile` reports only steps it completed itself.

@@ -21,9 +21,12 @@
 
 So `004`–`008` all predate both `003-` directories, and `003-` is ambiguous on its own — always name the full directory. This is also why success-criteria IDs are namespaced by full directory name (`003-git-native-grove-SC-004`) rather than by number: `003-SC-004` would still be ambiguous.
 
-## Per-feature directories are closed
+## Which files are live
 
-Every `specs/NNN-*` directory is a closed historical record, including the workflow instructions inside them (for example the Spec Kit sequence in `001-grove-cli/contracts/README.md`). Spec Kit and its specify → plan → tasks → analyze → implement pipeline were retired in constitution 7.0.0. New behaviour goes directly into `003-git-native-grove/contracts/` with a new scenario ID; do not create a new feature directory.
+Spec Kit and its specify → plan → tasks → analyze → implement pipeline were retired in constitution 7.0.0. Do not create a new `specs/NNN-*` directory.
+
+- **Live:** in `003-git-native-grove/`, the `contracts/`, `traceability.md`, the `reviews/` ledgers, and the requirements (FRs) and success criteria in `spec.md`. New behaviour goes into `contracts/` with a new scenario ID; a changed requirement is updated in `spec.md`.
+- **Frozen:** `003-git-native-grove/plan.md` and `tasks.md`, and every other `specs/NNN-*` directory, including the workflow instructions inside them (for example the Spec Kit sequence in `001-grove-cli/contracts/README.md`). `001-grove-cli/contracts/` remains the `§` citation authority but takes no new behaviour.
 
 ## Authority order
 
