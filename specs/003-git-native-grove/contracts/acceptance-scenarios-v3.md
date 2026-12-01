@@ -104,6 +104,8 @@ These scenarios supplement, and do not renumber or replace, the 180 scenarios in
 | V3DWN-05 | `grove init <path> --name <name>`, then `repo add` and `new --all` through `--workspace`, create the trunk named for the remote HEAD branch (for example `dev@<repo>` when the remote HEAD is `dev`) and a Tree that is its own worktree. | Downstream grove-cmux CLI integration |
 | V3DWN-06 | Human `grove agent ls` shows an agent added with `grove agent add <name> <command>` as a `Name: <name>` line. | Downstream grove-cmux CLI integration |
 | V3DWN-07 | Plain `grove delete <grove>` exits 5 `refused-precondition` naming `.grove-cmux/projection.json`, and still exits 5 when `.grove-cmux/` is empty; `--allow-destructive-all` removes the Grove. | Downstream grove-cmux CLI integration |
+| V3CAB-01 | On a case-insensitive volume, `new --branch`, `tree add --branch`, and `trunk add` requesting a case variant of an existing or checked-out local branch, of a leading directory of one, or of a preferred-remote branch, and `new` deriving a case variant of `main`, exit 4 `refused-conflict` naming both spellings, with no new worktree, ref, or operation record. | Case-alias CLI integration |
+| V3CAB-02 | Requesting the exact existing spelling still adopts it; the comparison reports no alias for byte-identical names, unrelated names, or when the ref store does not fold names. | Branch-alias module test and case-alias CLI integration |
 
 ## Retired v3 scenarios
 

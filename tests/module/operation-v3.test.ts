@@ -42,6 +42,7 @@ test("FR-021: creation owns the canonical worktree path and attached branch", ()
   }]);
   assert.deepEqual(plan.targetLocks, [
     "grove:work",
+    "repository:repo-alpha:branch-fold:work",
     "repository:repo-alpha:branch:work",
     `worktree:${path}`,
   ]);
