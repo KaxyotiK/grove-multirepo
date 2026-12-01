@@ -117,6 +117,9 @@ These scenarios supplement, and do not renumber or replace, the 180 scenarios in
 | V3CAB-11 | A branch whose loose ref and reflog paths fit the volume is created even when the full branch path under a probe directory would not, and leaves no probe behind. Only a marked Grove probe that is older than ten minutes, holds only probe entries, and whose process has ended is swept; unmarked directories, directories with other content, live probes, and fresh probes are kept. | Case-alias CLI integration and branch-alias module test |
 | V3CAB-12 | `reconcile` of a creation interrupted before its upstream step refuses with `stale-plan` and writes no upstream configuration when the remote branch was renamed by case only and fetched with pruning. | Case-alias CLI integration |
 | V3CAB-13 | A component the probe cannot create (longer than the volume's name limit) is answered by the broad key and refused as an alias of its case variant, and without a probe on the ref store's device two spellings differing only by U+200C are refused as aliases. | Branch-alias module test |
+| V3CAB-14 | Without a probe on the ref store's device, `tაt` is refused beside `tႠt` (letters HFS+ equates) while `abc` beside `abd` is not; every branch creation in a repository takes the same run-time lock key, distinct per repository. | Branch-alias module test |
+| V3CAB-15 | When a probe location cannot be initialized, the comparison uses the next eligible location, or the uncertainty rule when none works, and still refuses `topic` beside `TOPIC`; a marked abandoned probe with an ordinary file below a comparison directory is kept. | Branch-alias module test |
+| V3CAB-16 | A Git failure while `reconcile` lists a creation's upstream leaves the operation recoverable rather than conflicted, and a later `reconcile` configures the planned upstream. | Case-alias CLI integration |
 
 ## Retired v3 scenarios
 

@@ -868,6 +868,7 @@ async function resumeOperation(root: string, record: OperationRecord, git: Git):
       // The upstream must exist under its exact spelling: on a folding ref store a remote branch renamed
       // by case can still resolve through the old spelling until refs are packed (V3CAB-12).
       const listedUpstream = await git.tryRun(path, ["for-each-ref", "--format=%(refname)", upstream]);
+      if (listedUpstream.exitCode !== 0) { recordStepFailure(record, step.id, "recoverable-intermediate", "git-failed", { upstreamListingFailed: true }); return { id: record.id, state: record.state, completed, problem: "git-failed" }; }
       if (!listedUpstream.stdout.split("\n").includes(upstream)) { recordStepFailure(record, step.id, "conflicted", "stale-plan", { upstream, listed: listedUpstream.stdout.trim() || null }); return { id: record.id, state: record.state, completed, problem: "stale-plan" }; }
       const current = await git.upstream(path);
       if (current?.utf8 === upstream) { ensurePending(record, step, step.preState ?? { observedAfterCrash: true }); recordCompleted(record, step.id, { branch, upstream, observedAfterCrash: true }); completed.push(step.id); continue; }

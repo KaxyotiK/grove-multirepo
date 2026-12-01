@@ -66,11 +66,15 @@ export async function refStoreFoldsNames(git: Git, commonGitDir: string): Promis
 }
 
 /**
- * A deliberately broad name key: case-mapped, compatibility-decomposed, marks and default-ignorable
- * code points (such as U+200C, which HFS+ ignores) stripped, `ß` as `ss`, `ı` as `i`. Every pair of spellings a case-insensitive macOS volume folds together has equal keys,
- * and so do some pairs it keeps apart; it is used only where merging distinct names is safe.
+ * A deliberately crude name key for when the ref store's own volume cannot be asked. Volumes disagree
+ * about non-ASCII letters (HFS+ equates Georgian letters APFS keeps apart, and folds by an older
+ * Unicode table), so after compatibility decomposition, stripping marks and default-ignorable code
+ * points (such as U+200C, which HFS+ ignores), and mapping `ß` to `ss`, every remaining non-ASCII
+ * character becomes one wildcard. ASCII letters compare case-insensitively. Any two names a volume
+ * could fold together one character for one character therefore share a key; some distinct names do
+ * too, which can only refuse more (constitution V: refuse when unsure).
  */
-const broadKey = (name: string): string => name.normalize("NFKD").toUpperCase().toLowerCase().replace(/[\p{M}\p{Default_Ignorable_Code_Point}]/gu, "").replace(/ß/g, "ss").replace(/ı/g, "i");
+const broadKey = (name: string): string => name.normalize("NFKD").replace(/[\p{M}\p{Default_Ignorable_Code_Point}]/gu, "").replace(/[ßẞ]/g, "ss").replace(/[^\x00-\x7f]/gu, "\u0000").toLowerCase();
 
 const PROBE_PREFIX = "grove-case-probe-";
 /** Probes older than this were left by an interrupted command; live ones last milliseconds to seconds. */
@@ -82,6 +86,27 @@ const PROBE_MAGIC = "grove-case-probe v1";
 /** True when a process with this PID is running (or exists but cannot be signalled). */
 function processAlive(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
+}
+
+/**
+ * True when a marked directory holds exactly what a probe creates: the marker file, an empty `Q`
+ * directory, and depth directories holding only empty component directories.
+ */
+function onlyProbeEntries(path: string): boolean {
+  const isEmptyDirectory = (candidate: string): boolean => {
+    const stat = lstatSync(candidate);
+    return stat.isDirectory() && !stat.isSymbolicLink() && readdirSync(candidate).length === 0;
+  };
+  for (const name of readdirSync(path)) {
+    const entry = join(path, name);
+    if (name === PROBE_MARKER) { const stat = lstatSync(entry); if (!stat.isFile() || stat.isSymbolicLink()) return false; continue; }
+    if (name === "Q") { if (!isEmptyDirectory(entry)) return false; continue; }
+    if (!/^[0-9]+$/.test(name)) return false;
+    const stat = lstatSync(entry);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) return false;
+    if (!readdirSync(entry).every((component) => isEmptyDirectory(join(entry, component)))) return false;
+  }
+  return true;
 }
 
 /**
@@ -100,7 +125,7 @@ function sweepStaleProbes(root: string): void {
       if (!stat.isDirectory() || stat.isSymbolicLink() || Date.now() - stat.mtimeMs <= STALE_PROBE_MS) continue;
       const marker = JSON.parse(readFileSync(join(path, PROBE_MARKER), "utf8")) as { magic?: unknown; pid?: unknown };
       if (marker.magic !== PROBE_MAGIC || typeof marker.pid !== "number" || processAlive(marker.pid)) continue;
-      if (!readdirSync(path).every((name) => name === PROBE_MARKER || name === "Q" || /^[0-9]+$/.test(name))) continue;
+      if (!onlyProbeEntries(path)) continue;
       removeContainedDirectory(containedPath(root, path, "Cannot remove a stale case probe"));
     } catch { /* not a recognizable Grove probe, or another command removed it */ }
   }
@@ -119,14 +144,16 @@ export function withVolumeComparison<T>(commonGitDir: string, probeRoots: readon
   const device = lstatSync(commonGitDir).dev;
   const requested = branch.split("/");
   // Shorter roots leave more of the volume's path limit for the compared component.
-  for (const root of [...probeRoots].sort((a, b) => Buffer.byteLength(a) - Buffer.byteLength(b))) {
-    try { if (lstatSync(root).dev !== device) continue; } catch { continue; }
-    sweepStaleProbes(root);
+  const eligible = [...probeRoots].sort((a, b) => Buffer.byteLength(a) - Buffer.byteLength(b)).filter((root) => { try { return lstatSync(root).dev === device; } catch { return false; } });
+  for (const root of eligible) sweepStaleProbes(root);
+  for (const root of eligible) {
     let probe: string;
     try { probe = mkdtempSync(join(root, PROBE_PREFIX)); } catch { continue; }
     try {
-      writeFileSync(join(probe, PROBE_MARKER), JSON.stringify({ magic: PROBE_MAGIC, pid: process.pid }));
-      mkdirSync(join(probe, "Q"));
+      try {
+        writeFileSync(join(probe, PROBE_MARKER), JSON.stringify({ magic: PROBE_MAGIC, pid: process.pid }));
+        mkdirSync(join(probe, "Q"));
+      } catch { continue; }
       if (!folds(probe, "Q", "q")) continue;
       const answers = new Map<string, boolean>();
       const componentSame = (depth: number, existing: string): boolean => {
@@ -162,14 +189,13 @@ export function withVolumeComparison<T>(commonGitDir: string, probeRoots: readon
 }
 
 /**
- * Lock key shared by every branch a folding ref store could alias with `branch`: the broad key of
- * its first component. Merging distinct names only serializes two commands while they run, and every
- * real alias, at the full name or at a leading directory, has an equal first component under it, so
- * concurrent creations of `XY/one` and `xy/two` serialize and the in-lock recheck sees the other's
- * ref. It is never recorded in an operation's target locks: a pending operation on `feature/one` must
- * not block `feature/two`.
+ * Run-time lock shared by every branch creation in one repository. Any two branches a folding ref
+ * store could alias then serialize, whatever the volume's folding table, and the in-lock recheck sees
+ * the other's ref. Creations in one repository are short, so serializing them costs little. It is
+ * never recorded in an operation's target locks: a pending operation on `feature/one` must not block
+ * `feature/two`.
  */
-export const branchFoldLockKey = (repositoryId: string, branch: string): string => `repository:${repositoryId}:branch-fold:${broadKey(branch.split("/")[0]!)}`;
+export const branchFoldLockKey = (repositoryId: string, _branch: string): string => `repository:${repositoryId}:branch-create`;
 
 /**
  * Refuse `branch` when the repository's ref store folds it onto a differently spelled local branch,
