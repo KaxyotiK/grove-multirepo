@@ -1,6 +1,6 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { branchFoldLockKey, findCaseAlias, withVolumeComparison } from "../../src/git/branch-alias.ts";
@@ -98,4 +98,38 @@ test("V3CAB-13: an unanswerable probe and HFS+-ignorable characters are treated 
   const root = tempDir("branch-alias-ignorable");
   const broad = withVolumeComparison(root, [], "\u0645\u06cc\u200c\u0631\u0648\u0645", (same) => findCaseAlias("\u0645\u06cc\u200c\u0631\u0648\u0645", ["\u0645\u06cc\u0631\u0648\u0645"], same));
   assert.equal(broad?.existing, "\u0645\u06cc\u0631\u0648\u0645");
+});
+
+test("V3CAB-14: without a probe on the ref store's volume any non-ASCII letter may fold onto another, and every creation in a repository shares one run-time lock", () => {
+  const root = tempDir("branch-alias-crude");
+  const crude = (branch: string, names: string[]) => withVolumeComparison(root, [], branch, (same) => findCaseAlias(branch, names, same));
+  assert.equal(crude("t\u10d0t", ["t\u10a0t"])?.existing, "t\u10a0t");
+  assert.equal(crude("abc", ["abd"]), null);
+  assert.equal(branchFoldLockKey("r", "t\u10d0t"), branchFoldLockKey("r", "t\u10a0t"));
+  assert.equal(branchFoldLockKey("r", "anything"), branchFoldLockKey("r", "else/entirely"));
+  assert.notEqual(branchFoldLockKey("r", "a"), branchFoldLockKey("s", "a"));
+});
+
+test("V3CAB-15: a probe that cannot be initialized falls back to the next root or the uncertainty rule, and a marked probe with nested content is kept", (t) => {
+  const root = tempDir("branch-alias-init");
+  mkdirSync(join(root, "HEAD"));
+  try { mkdirSync(join(root, "head")); t.skip("temporary volume is case-sensitive"); return; } catch { /* folds */ }
+  const locked = join(root, "locked");
+  mkdirSync(locked);
+  chmodSync(locked, 0o500);
+  try {
+    assert.equal(withVolumeComparison(root, [locked, root], "topic", (same) => findCaseAlias("topic", ["TOPIC"], same))?.existing, "TOPIC");
+    assert.equal(withVolumeComparison(root, [locked], "topic", (same) => findCaseAlias("topic", ["TOPIC"], same))?.existing, "TOPIC");
+  } finally {
+    chmodSync(locked, 0o700);
+  }
+  const dead = spawnSync("true").pid!;
+  const nested = join(root, "grove-case-probe-nested");
+  mkdirSync(join(nested, "0", "x"), { recursive: true });
+  writeFileSync(join(nested, ".grove-case-probe"), JSON.stringify({ magic: "grove-case-probe v1", pid: dead }));
+  writeFileSync(join(nested, "0", "x", "notes.txt"), "user notes");
+  const old = new Date(Date.now() - 60 * 60 * 1000);
+  utimesSync(nested, old, old);
+  withVolumeComparison(root, [root], "abc", (same) => findCaseAlias("abc", ["ABC"], same));
+  assert.equal(existsSync(join(nested, "0", "x", "notes.txt")), true);
 });

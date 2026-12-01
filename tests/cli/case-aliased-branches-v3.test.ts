@@ -312,3 +312,31 @@ test("V3CAB-12: reconcile does not record an upstream whose remote branch was re
   assert.notEqual(resumed.status, 0, resumed.stdout);
   assert.equal(spawnSync("git", ["config", "--get", "branch.topic/X.merge"], { cwd: anchor }).status, 1);
 });
+
+test("V3CAB-16: a failed upstream listing during reconcile stays recoverable and a later reconcile completes", async (t) => {
+  const fx = seeded(t);
+  if (!fx) return;
+  const anchor = managedAnchorPath(fx, "alpha");
+  const gate = createGitGate(["branch", "--set-upstream-to", "origin/topic/X", "topic/X"]);
+  const command = spawnFaultProcess(process.execPath, [CLI, "new", "R", "--repo", "alpha", "--branch", "alpha=topic/X"], {
+    cwd: fx.root, env: { ...process.env, HOME: fx.home, ...gate.env },
+  });
+  try {
+    await waitForGitGate(gate, command);
+    await killAndReapFaultProcess(command);
+  } finally {
+    gate.dispose();
+  }
+  const failing = createGitGate(["for-each-ref", "--format=%(refname)", "refs/remotes/origin/topic/X"], { failExitCode: 71 });
+  try {
+    const failed = fx.grove(["--json", "reconcile"], { env: failing.env });
+    assert.notEqual(failed.status, 0, failed.stdout);
+  } finally {
+    failing.dispose();
+  }
+  const records = readdirSync(join(fx.root, ".grove", "operations")).map((name) => JSON.parse(readFileSync(join(fx.root, ".grove", "operations", name), "utf8")));
+  assert.equal(records.some((record) => record.state === "conflicted"), false, JSON.stringify(records.map((record) => record.state)));
+  const resumed = fx.grove(["--json", "reconcile"]);
+  assert.equal(resumed.status, 0, resumed.stdout + resumed.stderr);
+  assert.equal(git(anchor, ["config", "--get", "branch.topic/X.merge"]), "refs/heads/topic/X");
+});
