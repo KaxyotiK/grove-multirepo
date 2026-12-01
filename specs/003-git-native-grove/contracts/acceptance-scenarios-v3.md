@@ -113,6 +113,8 @@ These scenarios supplement, and do not renumber or replace, the 180 scenarios in
 | V3CAB-07 | The volume decides which spellings alias: a request for `ß` beside an unborn worktree on `ẞ`, and beside a packed `ẞ` ref, is refused; `ı` beside `i`, `head/child` beside `origin/HEAD`, and `empty` beside an empty `refs/heads/EMPTY` directory are created. | Case-alias CLI integration and branch-alias module test |
 | V3CAB-08 | When the alias recheck for a later target of a multi-repository `new` fails in Git, the result is `partial` with the operation ID, the completed target, and that target's reason `git-failed`. | Case-alias CLI integration |
 | V3CAB-09 | `reconcile` of a creation interrupted before its upstream step refuses with `stale-plan` and writes no upstream configuration when the worktree's branch was renamed natively by case only. | Case-alias CLI integration |
+| V3CAB-10 | With no probe directory available on the ref store's device, the comparison refuses when unsure: `ß`/`ẞ`, `straße`/`strasse`, `café`/`cafe`, and `abc`/`ABC` count as aliases, while `abc`/`abd` do not. | Branch-alias module test |
+| V3CAB-11 | A branch whose loose ref and reflog paths fit the volume is created even when the full branch path under a probe directory would not, and leaves no probe behind; a probe directory older than ten minutes is swept while a fresh one is kept. | Case-alias CLI integration and branch-alias module test |
 
 ## Retired v3 scenarios
 
